@@ -1,0 +1,17 @@
+# Docker ishlatmasangiz: /etc/systemd/system/itline-bot.service
+# Loyiha /opt/itlinemaktabi_bot da, virtualenv .venv da deb hisoblangan.
+[Unit]
+Description=IT Line maktabi e'lon boti
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=itline
+WorkingDirectory=/opt/itlinemaktabi_bot
+ExecStart=/opt/itlinemaktabi_bot/.venv/bin/python -m bot.main
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

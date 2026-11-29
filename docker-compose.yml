@@ -1,0 +1,14 @@
+services:
+  bot:
+    build: .
+    container_name: itline-bot
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # konteyner ichida barcha interfeyslarda tinglaydi; tashqariga faqat localhost orqali chiqadi
+      WEB_HOST: 0.0.0.0
+      DB_PATH: /app/data/bot.db
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./data:/app/data
