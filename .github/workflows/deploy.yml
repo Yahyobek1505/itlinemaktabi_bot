@@ -1,0 +1,50 @@
+# main'ga push qilinganda botni serverda yangilaydi va qayta ishga tushiradi.
+# Server tayyor bo'lgach repo sozlamalarida (Settings → Secrets and variables → Actions):
+#   Secrets:   SSH_PRIVATE_KEY, SSH_KNOWN_HOSTS, SSH_HOST, SSH_USER
+#   Variables: DEPLOY_ENABLED = true
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: ${{ vars.DEPLOY_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: SSH sozlash
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          echo "${{ secrets.SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+
+      - name: Kodni serverga yuklash
+        # .env, baza va venv serverda qoladi, ularga tegilmaydi
+        run: |
+          rsync -az --delete \
+            --exclude '.git*' \
+            --exclude '.github' \
+            --exclude '.env' \
+            --exclude '*.db' \
+            --exclude '*.db-journal' \
+            --exclude 'venv' \
+            --exclude '__pycache__' \
+            ./ ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}:/home/deploy/itlinemaktabi_bot/
+
+      - name: Kutubxonalarni yangilash va botni qayta ishga tushirish
+        run: |
+          ssh ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} 'set -e
+            cd /home/deploy/itlinemaktabi_bot
+            venv/bin/pip install -q -r requirements.txt
+            sudo systemctl restart itlinemaktabi-bot
+            sleep 5
+            systemctl is-active itlinemaktabi-bot'

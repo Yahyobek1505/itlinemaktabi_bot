@@ -1,0 +1,25 @@
+# Maxfiy sozlamalar — hech qachon GitHub'ga chiqmasin
+.env
+*.key
+*.pem
+
+# Baza va zaxira nusxalar
+*.db
+*.db-journal
+*.sqlite3
+backups/
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Claude Code va muharrir fayllari
+.claude/
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+*.log
