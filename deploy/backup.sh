@@ -12,3 +12,7 @@ src.backup(dst)
 dst.close(); src.close()
 PY
 find "$DST" -name 'itline-*.db' -mtime +14 -delete
+
+# Ovozli tasdiqlar (dalil) — yangi fayllar zaxira papkasiga qo'shib boriladi, hech biri o'chirilmaydi
+VOICES=/home/deploy/itlinemaktabi_bot/voices
+[ -d "$VOICES" ] && rsync -a "$VOICES/" "$DST/voices/"

@@ -23,3 +23,9 @@ __pycache__/
 Thumbs.db
 desktop.ini
 *.log
+
+# Ovozli tasdiqlar (shaxsiy ma'lumot) va maktab hujjatlari
+voices/
+exports/
+/*.docx
+/*.pdf

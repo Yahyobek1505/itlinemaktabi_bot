@@ -28,7 +28,7 @@ jobs:
           echo "${{ secrets.SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
 
       - name: Kodni serverga yuklash
-        # .env, baza va venv serverda qoladi, ularga tegilmaydi
+        # .env, baza, ovozli tasdiqlar va venv serverda qoladi, ularga tegilmaydi
         run: |
           rsync -az --delete \
             --exclude '.git*' \
@@ -37,6 +37,8 @@ jobs:
             --exclude '*.db' \
             --exclude '*.db-journal' \
             --exclude 'venv' \
+            --exclude 'voices' \
+            --exclude 'exports' \
             --exclude '__pycache__' \
             ./ ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}:/home/deploy/itlinemaktabi_bot/
 

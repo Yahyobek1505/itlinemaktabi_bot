@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -66,3 +66,100 @@ class Delivery(Base):
     error: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     broadcast: Mapped[Broadcast] = relationship(back_populates="deliveries")
+
+
+# --- Ota-onalar tasdig'i
+
+
+class Rules(Base):
+    """Ichki tartib qoidalari hujjati. Har bir yuklash — yangi versiya."""
+
+    __tablename__ = "rules"
+
+    version: Mapped[int] = mapped_column(primary_key=True)
+    file_id: Mapped[str] = mapped_column(String(255))
+    file_name: Mapped[str] = mapped_column(String(255), default="")
+    # Telegram'da o'qish uchun HTML matn (docx'dan olinadi; PDF bo'lsa bo'sh)
+    text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[int] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Parent(Base):
+    """Botga kirgan ota-ona va uning jarayondagi joriy qadami."""
+
+    __tablename__ = "parents"
+
+    user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    full_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # Raqam Telegram «Kontaktni ulashish» orqali kelgan (o'zining raqami ekani tasdiqlangan)
+    phone_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    username: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # read | name | phone | child_name | child_class | more | method | text | voice | phone_wait | done
+    step: Mapped[str] = mapped_column(String(20), default="read")
+    # Sinfi hali kiritilmagan farzand ismi
+    pending_child: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+    children: Mapped[list["Child"]] = relationship(
+        back_populates="parent", cascade="all, delete-orphan", lazy="selectin",
+        order_by="Child.id",
+    )
+
+
+class Child(Base):
+    __tablename__ = "children"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    parent_id: Mapped[int] = mapped_column(ForeignKey("parents.user_id"), index=True)
+    full_name: Mapped[str] = mapped_column(String(255))
+    class_name: Mapped[str] = mapped_column(String(32))
+
+    parent: Mapped[Parent] = relationship(back_populates="children")
+
+
+class Consent(Base):
+    """Ota-onaning qoidalarga roziligi."""
+
+    __tablename__ = "consents"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    parent_id: Mapped[int] = mapped_column(ForeignKey("parents.user_id"), index=True)
+    rules_version: Mapped[int] = mapped_column(Integer)
+    # text | voice | phone | manual
+    method: Mapped[str] = mapped_column(String(10))
+    # pending | confirmed | rejected
+    status: Mapped[str] = mapped_column(String(10), default="pending", index=True)
+    # Tasdiq paytidagi holat (keyin o'zgarsa ham dalil o'zgarmasin)
+    parent_name: Mapped[str] = mapped_column(String(255), default="")
+    phone: Mapped[str] = mapped_column(String(32), default="")
+    phone_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    children_text: Mapped[str] = mapped_column(Text, default="")
+    statement: Mapped[str] = mapped_column(Text, default="")
+    text_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    voice_file_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    voice_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    voice_duration: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # Kim va qachon ko'rib chiqdi (telefon usuli yoki rad etish)
+    reviewed_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    parent: Mapped[Parent] = relationship(lazy="joined")
+
+
+class PlatformSync(Base):
+    """Tasdiq ITLINE platformasiga qaysi holatda yuborilgani (qayta yuborishni bilish uchun)."""
+
+    __tablename__ = "platform_sync"
+
+    consent_id: Mapped[int] = mapped_column(ForeignKey("consents.id"), primary_key=True)
+    # confirmed | revoked
+    sent_status: Mapped[str] = mapped_column(String(10))
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    matched: Mapped[int] = mapped_column(Integer, default=0)
+    needs_review: Mapped[bool] = mapped_column(default=False)
