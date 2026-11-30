@@ -13,8 +13,8 @@ from sqlalchemy import select
 
 from bot import groups
 from bot.broadcast import broadcast
-from bot.config import settings
 from bot.db import Session
+from bot.filters import AdminMode
 from bot.models import Broadcast
 from bot.payload import PayloadError, build_album, build_single, send_payload
 
@@ -24,8 +24,8 @@ PROGRESS_EVERY = 10
 REPORT_FAILURES_LIMIT = 20
 
 router = Router(name="admin")
-router.message.filter(F.chat.type == "private", F.from_user.id.in_(settings.admin_ids))
-router.callback_query.filter(F.from_user.id.in_(settings.admin_ids))
+router.message.filter(F.chat.type == "private", AdminMode())
+router.callback_query.filter(AdminMode())
 
 HELP = (
     "👋 Assalomu alaykum! Men IT Line Maktabi e'lonlar botiman.\n\n"
@@ -36,6 +36,12 @@ HELP = (
     "/groups — guruhlar ro'yxati\n"
     "/history — oxirgi e'lonlar\n"
     "/cancel — tayyorlangan e'lonni bekor qilish\n\n"
+    "<b>Ota-onalar tasdig'i:</b>\n"
+    "/setrules — ichki tartib qoidalarini yuklash (.docx yoki .pdf)\n"
+    "/stats — nechta ota-ona tasdiqlagani\n"
+    "/pending — telefon orqali tasdiq kutayotganlar\n"
+    "/export — Excel hisobot\n"
+    "/otaona — botni ota-ona sifatida sinab ko'rish\n\n"
     "<b>Guruh qo'shish:</b> botni guruhga qo'shib, <b>admin</b> qiling. "
     "Bot oldindan turgan guruhda esa /register yozing."
 )

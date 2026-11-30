@@ -6,8 +6,14 @@ from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.types import BotCommand, BotCommandScopeAllGroupChats, BotCommandScopeAllPrivateChats
+from aiogram.types import (
+    BotCommand,
+    BotCommandScopeAllGroupChats,
+    BotCommandScopeAllPrivateChats,
+    BotCommandScopeChat,
+)
 
+from bot import daily, platform
 from bot.config import settings
 from bot.db import init_db
 from bot.handlers import router
@@ -18,15 +24,29 @@ log.setLevel(logging.INFO)
 
 
 async def _set_commands(bot: Bot) -> None:
+    # Ota-onalar menyuda faqat /start ni ko'radi
     await bot.set_my_commands(
-        [
-            BotCommand(command="groups", description="Guruhlar ro'yxati"),
-            BotCommand(command="history", description="Oxirgi e'lonlar"),
-            BotCommand(command="cancel", description="E'lonni bekor qilish"),
-            BotCommand(command="help", description="Yordam"),
-        ],
+        [BotCommand(command="start", description="Boshlash")],
         scope=BotCommandScopeAllPrivateChats(),
     )
+    # Admin buyruqlari faqat adminlarning o'z chatida ko'rinadi
+    admin_commands = [
+        BotCommand(command="groups", description="Guruhlar ro'yxati"),
+        BotCommand(command="history", description="Oxirgi e'lonlar"),
+        BotCommand(command="stats", description="Ota-onalar tasdig'i statistikasi"),
+        BotCommand(command="pending", description="Telefon orqali kutilayotganlar"),
+        BotCommand(command="export", description="Excel hisobot"),
+        BotCommand(command="setrules", description="Qoidalarni yuklash"),
+        BotCommand(command="otaona", description="Ota-ona sifatida sinash"),
+        BotCommand(command="cancel", description="Bekor qilish"),
+        BotCommand(command="help", description="Yordam"),
+    ]
+    for admin_id in settings.admin_ids:
+        try:
+            await bot.set_my_commands(admin_commands, scope=BotCommandScopeChat(chat_id=admin_id))
+        except Exception:
+            # Admin botga hali /start bosmagan bo'lsa Telegram rad etadi
+            log.warning("Admin %s uchun buyruqlar menyusini o'rnatib bo'lmadi", admin_id)
     await bot.set_my_commands(
         [BotCommand(command="register", description="Guruhni ro'yxatga olish (adminlar)")],
         scope=BotCommandScopeAllGroupChats(),
@@ -46,8 +66,14 @@ async def main() -> None:
 
     await bot.delete_webhook(drop_pending_updates=False)
     log.info("Bot ishga tushdi, adminlar soni: %d", len(settings.admin_ids))
-    # my_chat_member yangilanishlari aniq so'ralishi kerak (guruhga qo'shilish/admin qilinish)
-    await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+    log.info("Platforma: %s", settings.platform_url if platform.enabled() else "ulanmagan")
+    # Fon vazifasi: yuborilmagan tasdiqlarni platformaga qayta yuborish va kunlik hisobot
+    background = asyncio.create_task(daily.run(bot))
+    try:
+        # my_chat_member yangilanishlari aniq so'ralishi kerak (guruhga qo'shilish/admin qilinish)
+        await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+    finally:
+        background.cancel()
 
 
 if __name__ == "__main__":

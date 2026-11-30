@@ -1,0 +1,268 @@
+"""Ota-onalar tasdig'i jarayonining Telegram'siz tekshiruvi: python -m tests.parents_test"""
+import asyncio
+import io
+import os
+import tempfile
+import zipfile
+
+_tmp = tempfile.mkdtemp()
+os.environ.update({
+    "BOT_TOKEN": "123456:TEST-token",
+    "ADMIN_IDS": "1",
+    "SIGNATURE": "📢 Ma'muriyat",
+    "DATABASE_URL": f"sqlite+aiosqlite:///{_tmp}/test.db",
+    "SEND_DELAY": "0",
+    "ADMIN_PHONE": "+998 90 111 22 33",
+    "CONSENT_CHAT_ID": "-500",
+    "VOICE_DIR": f"{_tmp}/voices",
+    "CLASSES": "",
+})
+
+from aiogram import Bot, Dispatcher  # noqa: E402
+from aiogram.client.default import DefaultBotProperties  # noqa: E402
+from aiogram.enums import ParseMode  # noqa: E402
+from aiogram.fsm.storage.memory import MemoryStorage  # noqa: E402
+from aiogram.methods import (  # noqa: E402
+    EditMessageCaption,
+    EditMessageText,
+    GetFile,
+    SendDocument,
+    SendMessage,
+    SendVoice,
+)
+from aiogram.types import (  # noqa: E402
+    Contact,
+    Document,
+    File,
+    PhotoSize,
+    Voice,
+)
+from openpyxl import load_workbook  # noqa: E402
+
+from bot import consents, groups  # noqa: E402
+from bot.db import init_db  # noqa: E402
+from bot.handlers import router  # noqa: E402
+from tests.smoke_test import (  # noqa: E402
+    ADMIN,
+    BOT_USER,
+    MockSession,
+    User,
+    admin_rights,
+    bot_status,
+    check,
+    press,
+    private_msg,
+)
+
+PARENT = User(id=50, is_bot=False, first_name="Ota", username="ota_ona")
+PARENT2 = User(id=51, is_bot=False, first_name="Ona")
+
+DOCX_XML = (
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+    '<w:p><w:r><w:t>ITLINE MAKTABI</w:t></w:r></w:p>'
+    '<w:p><w:r><w:t>INTIZOM QOIDALARI</w:t></w:r></w:p>'
+    '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>1. Tamoyillar</w:t></w:r></w:p>'
+    '<w:p><w:pPr><w:numPr/></w:pPr><w:r><w:t>Adolatli chora</w:t></w:r></w:p>'
+    '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Qoidabuzarlik</w:t></w:r></w:p></w:tc>'
+    '<w:tc><w:p><w:r><w:t>Chora</w:t></w:r></w:p></w:tc></w:tr>'
+    '<w:tr><w:tc><w:p><w:r><w:t>Kechikish</w:t></w:r></w:p></w:tc>'
+    '<w:tc><w:p><w:r><w:t>Ogohlantirish</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
+    '<w:p><w:r><w:t>TANISHDIM VA ROZIMAN</w:t></w:r></w:p>'
+    '<w:p><w:r><w:t>Imzo uchun joy</w:t></w:r></w:p>'
+    '</w:body></w:document>'
+)
+
+
+def make_docx() -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("word/document.xml", DOCX_XML)
+    return buf.getvalue()
+
+
+class Session2(MockSession):
+    """Fayl yuklab olishni ham qo'llab-quvvatlaydigan soxta sessiya."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.files = {"rules-docx": make_docx(), "voice-1": b"OggS-fake"}
+
+    async def make_request(self, bot, method, timeout=None):
+        if isinstance(method, GetFile):
+            self.calls.append(method)
+            return File(file_id=method.file_id, file_unique_id="u", file_path=method.file_id)
+        if isinstance(method, (SendDocument, SendVoice)):
+            self.calls.append(method)
+            return self._msg(method.chat_id)
+        if isinstance(method, EditMessageCaption):
+            self.calls.append(method)
+            return self._msg(1)
+        return await super().make_request(bot, method, timeout)
+
+    async def stream_content(self, url, headers=None, timeout=30, chunk_size=65536, raise_for_status=True):
+        yield self.files[url.rsplit("/", 1)[-1]]
+
+
+def texts_to(session, chat_id) -> list[str]:
+    return [c.text for c in session.of(SendMessage) if c.chat_id == chat_id]
+
+
+def last_text(session, chat_id) -> str:
+    return texts_to(session, chat_id)[-1]
+
+
+async def say(dp, bot, user, **kwargs):
+    await dp.feed_update(bot, private_msg(user, **kwargs))
+
+
+async def main() -> None:
+    await init_db()
+    session = Session2()
+    bot = Bot("123456:TEST-token", session=session,
+              default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    dp = Dispatcher(storage=MemoryStorage())
+    dp.include_router(router)
+
+    # --- Qoidalar yuklanmagan
+    await say(dp, bot, PARENT, text="/start")
+    check("yuklanmagan" in last_text(session, 50), "qoidalar bo'lmasa ota-onaga kutish xabari")
+
+    # --- Admin qoidalarni yuklaydi
+    await say(dp, bot, ADMIN, text="/setrules")
+    await say(dp, bot, ADMIN, document=Document(file_id="rules-docx", file_unique_id="d",
+                                                file_name="Qoidalar.docx"))
+    out = "\n".join(texts_to(session, 1))
+    check("versiya 1" in out, "admin docx yukladi, versiya 1")
+    check("<b>1. Tamoyillar</b>" in out and "1. Adolatli chora" in out and "Kechikish" in out,
+          "docx matni sarlavha, ro'yxat va jadval bilan chiqarildi")
+    check("Imzo uchun joy" not in out, "qog'oz imzo qismi botga kiritilmadi")
+    check(not any(c.chat_id < 0 for c in session.of(SendMessage)), "qoidalar fayli e'lon sifatida yuborilmadi")
+
+    # --- Ota-ona: tanishish
+    session.calls.clear()
+    await say(dp, bot, PARENT, text="/start")
+    check(any(c.chat_id == 50 and c.document == "rules-docx" for c in session.of(SendDocument)),
+          "ota-onaga qoidalar fayli yuborildi")
+    await dp.feed_update(bot, press("p:text", PARENT))
+    check("Kechikish" in last_text(session, 50), "qoidalarni Telegram'da matn sifatida o'qish")
+    await say(dp, bot, PARENT, text="Ali")
+    check("Tanishib chiqdim" in last_text(session, 50), "o'qimasdan yozsa, tugmani bosishni eslatadi")
+    await dp.feed_update(bot, press("p:read", PARENT))
+    check("familiyasi, ismi" in last_text(session, 50), "o'qigach F.I.Sh. so'raladi")
+
+    # --- Ma'lumotlar
+    await say(dp, bot, PARENT, text="Ali")
+    check("to'liq yozing" in last_text(session, 50), "bitta so'zli ism qabul qilinmaydi")
+    await say(dp, bot, PARENT, text="Valiyev Ali Karimovich")
+    check("Telefon" in last_text(session, 50), "keyin telefon so'raladi")
+    await say(dp, bot, PARENT, contact=Contact(phone_number="998901234567", first_name="X", user_id=999))
+    check("o'zingizning" in last_text(session, 50), "begona kontakt qabul qilinmaydi")
+    await say(dp, bot, PARENT, contact=Contact(phone_number="998901234567", first_name="X", user_id=50))
+    check("Farzandingizning" in last_text(session, 50), "o'z kontakti qabul qilindi")
+    await say(dp, bot, PARENT, text="Valiyev Sardor")
+    await say(dp, bot, PARENT, text="5a")
+    check("5-A" in last_text(session, 50), "sinf 5a → 5-A ko'rinishiga keltirildi")
+    await dp.feed_update(bot, press("p:more", PARENT))
+    await say(dp, bot, PARENT, text="Valiyeva Malika")
+    await say(dp, bot, PARENT, text="2-B")
+    await dp.feed_update(bot, press("p:next", PARENT))
+    stmt = last_text(session, 50)
+    check("Valiyev Ali Karimovich" in stmt and "Valiyev Sardor (5-A)" in stmt and "Valiyeva Malika (2-B)" in stmt,
+          "tasdiq matnida ota-ona va ikkala farzand bor")
+
+    # --- Yozma tasdiq
+    await dp.feed_update(bot, press("p:m:text", PARENT))
+    await say(dp, bot, PARENT, text="Roziman")
+    check("qabul qilinmadi" in last_text(session, 50), "ismsiz «Roziman» qabul qilinmaydi")
+    session.calls.clear()
+    await say(dp, bot, PARENT, text="Roziman, Valiyev Ali")
+    check("qabul qilindi" in last_text(session, 50), "«Roziman, Valiyev Ali» qabul qilindi")
+    card = [c for c in session.of(SendMessage) if c.chat_id == -500]
+    check(len(card) == 1 and "Yozma" in card[0].text and "+998901234567" in card[0].text,
+          "Tasdiqlar guruhiga kartochka tushdi")
+    await say(dp, bot, PARENT, text="/start")
+    check("tasdiqlagansiz" in last_text(session, 50), "qayta /start — allaqachon tasdiqlagan")
+
+    # --- Ikkinchi ota-ona: ovozli → qisqa → to'g'ri
+    for step in (dict(text="/start"),):
+        await say(dp, bot, PARENT2, **step)
+    await dp.feed_update(bot, press("p:read", PARENT2))
+    for text in ("Karimova Nodira", "+998 93 555 44 33", "Karimov Aziz", "7-V"):
+        await say(dp, bot, PARENT2, text=text)
+    await dp.feed_update(bot, press("p:next", PARENT2))
+    await dp.feed_update(bot, press("p:m:voice", PARENT2))
+    await say(dp, bot, PARENT2, voice=Voice(file_id="voice-1", file_unique_id="v", duration=2))
+    check("juda qisqa" in last_text(session, 51), "2 soniyalik ovozli xabar rad etildi")
+    session.calls.clear()
+    await say(dp, bot, PARENT2, voice=Voice(file_id="voice-1", file_unique_id="v", duration=14))
+    check("qabul qilindi" in last_text(session, 51), "14 soniyalik ovozli xabar qabul qilindi")
+    voice_card = [c for c in session.of(SendVoice) if c.chat_id == -500]
+    check(len(voice_card) == 1 and "Ovozli" in voice_card[0].caption, "ovozli kartochka guruhga tushdi")
+    saved = os.listdir(f"{_tmp}/voices")
+    check(len(saved) == 1 and open(f"{_tmp}/voices/{saved[0]}", "rb").read() == b"OggS-fake",
+          "ovozli xabar serverga saqlandi")
+
+    # --- Admin ovozli tasdiqni rad etadi → ota-onaga qayta so'raladi
+    consent_id = (await consents.last_consent(51)).id
+    session.calls.clear()
+    await dp.feed_update(bot, press(f"c:no:{consent_id}", ADMIN))
+    edited = [c.caption for c in session.of(EditMessageCaption)] + [c.text for c in session.of(EditMessageText)]
+    check(any("Rad etilgan" in t for t in edited), "kartochka «rad etilgan» bo'ldi")
+    check(any("qabul qilinmadi" in t for t in texts_to(session, 51)), "ota-onaga rad etilgani aytildi")
+
+    # --- Endi telefon usuli
+    await dp.feed_update(bot, press("p:m:phone", PARENT2))
+    check("+998 90 111 22 33" in last_text(session, 51), "telefon usulida admin raqami ko'rsatildi")
+    check(len(await consents.pending_consents()) == 1, "telefon tasdig'i kutilmoqda holatida")
+    await say(dp, bot, PARENT2, text="/start")
+    check("qo'ng'iroq qiling" in last_text(session, 51), "kutayotgan ota-ona /start da holatni ko'radi")
+
+    # --- Begona odam kartochka tugmasini bosa olmaydi
+    pending_id = (await consents.pending_consents())[0].id
+    session.calls.clear()
+    await dp.feed_update(bot, press(f"c:ok:{pending_id}", PARENT))
+    check(len(await consents.pending_consents()) == 1, "admin bo'lmagan odam tasdiqlay olmaydi")
+
+    # --- Admin /pending va tasdiqlash
+    await say(dp, bot, ADMIN, text="/pending")
+    check(any("Telefon orqali" in t for t in texts_to(session, 1)), "/pending kartochkani ko'rsatdi")
+    await dp.feed_update(bot, press(f"c:ok:{pending_id}", ADMIN))
+    check(any("Tasdiqlangan" in c.text and "Ko'rib chiqdi" in c.text for c in session.of(EditMessageText)),
+          "kartochkada kim tasdiqlagani yozildi")
+    check("Administrator tasdig'ingizni qabul qildi" in last_text(session, 51), "ota-onaga tasdiq xabari bordi")
+    await dp.feed_update(bot, press(f"c:ok:{pending_id}", ADMIN))
+    check(len([c for c in (await consents.pending_consents())]) == 0, "qayta bosish hech narsani buzmaydi")
+
+    # --- Statistika va Excel
+    session.calls.clear()
+    await say(dp, bot, ADMIN, text="/stats")
+    stats = last_text(session, 1)
+    check("Tasdiqlagan: <b>2</b>" in stats and "5-A: 1" in stats and "7-V: 1" in stats, "/stats to'g'ri")
+    await say(dp, bot, ADMIN, text="/export")
+    docs = [c for c in session.of(SendDocument) if c.chat_id == 1]
+    check(len(docs) == 1, "/export Excel fayl yubordi")
+    wb = load_workbook(io.BytesIO(docs[0].document.data))
+    by_class = list(wb["Sinflar bo'yicha"].iter_rows(values_only=True))[1:]
+    check([r[0] for r in by_class] == ["2-B", "5-A", "7-V"], "Excel: sinflar bo'yicha 3 ta farzand")
+
+    # --- Admin ota-ona rejimida sinaydi va qaytadi
+    await say(dp, bot, ADMIN, text="/otaona")
+    await say(dp, bot, ADMIN, text="/start")
+    check(any(c.chat_id == 1 and c.document == "rules-docx" for c in session.of(SendDocument)),
+          "admin ota-ona rejimida qoidalarni oladi")
+    await say(dp, bot, ADMIN, text="/admin")
+    session.calls.clear()
+    await say(dp, bot, ADMIN, text="/groups")
+    check("guruhlar" in last_text(session, 1).lower(), "/admin dan keyin admin buyruqlari ishlaydi")
+
+    # --- Tasdiqlar guruhiga e'lon yuborilmaydi
+    await dp.feed_update(bot, bot_status(-500, "Tasdiqlar", admin_rights(BOT_USER)))
+    await dp.feed_update(bot, bot_status(-1001, "5-A sinf", admin_rights(BOT_USER)))
+    check([g.chat_id for g in await groups.target_groups()] == [-1001], "Tasdiqlar guruhi e'lonlar ro'yxatida yo'q")
+
+    _ = PhotoSize  # noqa
+    print("\nHammasi joyida.")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

@@ -174,8 +174,8 @@ async def main() -> None:
     session.calls.clear()
     await dp.feed_update(bot, private_msg(STRANGER, text="Hammaga salom"))
     check(not any(c.chat_id < 0 for c in session.of(SendMessage)), "begona odam guruhlarga yoza olmaydi")
-    await dp.feed_update(bot, private_msg(STRANGER, text="/start"))
-    check("99" in session.of(SendMessage)[-1].text, "begonaga /start da ID ko'rsatiladi")
+    await dp.feed_update(bot, private_msg(STRANGER, text="/id"))
+    check("99" in session.of(SendMessage)[-1].text, "/id foydalanuvchi ID'sini ko'rsatadi")
 
     # --- Matnli e'lon: ko'rinish → tasdiq → yuborish
     session.calls.clear()

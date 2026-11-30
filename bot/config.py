@@ -32,6 +32,19 @@ class Settings:
     database_url: str
     # Guruhlarga yuborishlar orasidagi pauza (soniya)
     send_delay: float
+    # Ota-onalar "telefon orqali tasdiq"da qo'ng'iroq qiladigan raqam
+    admin_phone: str = ""
+    # Tasdiq kartochkalari tushadigan yopiq guruh (0 bo'lsa adminlarga shaxsan yuboriladi)
+    consent_chat_id: int = 0
+    # Sinflar ro'yxati (bo'sh bo'lsa ota-ona sinfni o'zi yozadi)
+    classes: tuple[str, ...] = ()
+    # Ovozli tasdiqlar saqlanadigan papka
+    voice_dir: str = "voices"
+    # ITLINE platformasi (Hisobotlar → Qoidalar tasdig'i). Ikkalasi bo'sh bo'lsa — ulanmaydi.
+    platform_url: str = ""
+    platform_key: str = ""
+    # Har kuni adminlarga qisqa hisobot yuboriladigan vaqt (Toshkent, "HH:MM"); bo'sh — yuborilmaydi
+    daily_report_at: str = "20:00"
 
 
 def load_settings() -> Settings:
@@ -41,6 +54,15 @@ def load_settings() -> Settings:
         signature=os.getenv("SIGNATURE", "📢 IT Line Maktabi ma'muriyati").strip(),
         database_url=os.getenv("DATABASE_URL", "").strip() or "sqlite+aiosqlite:///./itline.db",
         send_delay=float(os.getenv("SEND_DELAY", "").strip() or 0.1),
+        admin_phone=os.getenv("ADMIN_PHONE", "").strip(),
+        consent_chat_id=int(os.getenv("CONSENT_CHAT_ID", "").strip() or 0),
+        classes=tuple(
+            c.strip() for c in os.getenv("CLASSES", "").replace(";", ",").split(",") if c.strip()
+        ),
+        voice_dir=os.getenv("VOICE_DIR", "").strip() or "voices",
+        platform_url=os.getenv("PLATFORM_URL", "").strip().rstrip("/"),
+        platform_key=os.getenv("PLATFORM_KEY", "").strip(),
+        daily_report_at=os.getenv("DAILY_REPORT_AT", "20:00").strip(),
     )
 
 
@@ -49,3 +71,11 @@ settings = load_settings()
 
 def is_admin(user_id: int | None) -> bool:
     return user_id is not None and user_id in settings.admin_ids
+
+
+# Ota-ona rejimini sinab ko'rayotgan adminlar (/otaona buyrug'i bilan yoqiladi)
+parent_test_mode: set[int] = set()
+
+
+def in_admin_mode(user_id: int | None) -> bool:
+    return is_admin(user_id) and user_id not in parent_test_mode

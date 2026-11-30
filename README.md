@@ -18,6 +18,11 @@ Har bir xabar oxiriga imzo qo'shiladi (masalan, "📢 IT Line Maktabi ma'muriyat
 |---|---|
 | `/groups` | E'lon boradigan guruhlar va bot admin bo'lmagan guruhlar |
 | `/history` | Oxirgi 10 ta e'lon |
+| `/setrules` | Ichki tartib-intizom qoidalarini yuklash (.docx yoki .pdf) |
+| `/stats` | Ota-onalar tasdig'i statistikasi |
+| `/pending` | Telefon orqali tasdiq kutayotganlar |
+| `/export` | Tasdiqlar Excel hisoboti |
+| `/otaona` | Ota-ona sifatida sinab ko'rish (`/reset` — qaytadan, `/admin` — qaytish) |
 | `/cancel` | Tayyorlangan e'lonni bekor qilish |
 | `/help` | Yordam |
 
@@ -31,6 +36,24 @@ Har bir xabar oxiriga imzo qo'shiladi (masalan, "📢 IT Line Maktabi ma'muriyat
 Admin bo'lmagan foydalanuvchi botga `/start` yozsa, bot uning Telegram ID'sini ko'rsatadi —
 yangi adminni `.env` dagi `ADMIN_IDS` ga qo'shish uchun shu ID kerak.
 
+## Ota-onalar qoidalar tasdig'i
+
+Ota-ona botga `/start` bosadi, qoidalarni o'qiydi, ma'lumotlarini kiritadi va uch usuldan birida
+roziligini tasdiqlaydi: yozma («Roziman, Familiya Ism»), ovozli xabar yoki administratorga qo'ng'iroq.
+Har bir tasdiq kartochka bo'lib adminlarga (yoki `CONSENT_CHAT_ID` guruhiga) tushadi.
+
+**ITLINE platformasi bilan ulanish** (`PLATFORM_URL`, `PLATFORM_KEY`):
+
+- ota-ona raqamini «📱 Raqamimni yuborish» bilan ulashsa, bot platformadan uning farzandlarini topib
+  «To'g'rimi?» deb so'raydi — ism va sinfni qo'lda yozmaydi;
+- sinf tugmalari platformadagi sinflardan olinadi;
+- har bir tasdiq platformaning **Hisobotlar → Qoidalar tasdig'i** checklistiga darhol tushadi
+  (bitta ota-ona — uning hamma farzandlari belgilanadi), yuborilmay qolsa har 10 daqiqada qayta yuboriladi;
+- har kuni `DAILY_REPORT_AT` (standart 20:00) da adminlarga kunlik hisobot keladi.
+
+Batafsil: platforma repozitoriyasidagi `docs/BOT-INTEGRATSIYA.md`.
+Platforma ulanmagan bo'lsa bot mustaqil ishlaydi (farzandlar qo'lda kiritiladi, sinflar `CLASSES` dan).
+
 ## Lokal ishga tushirish
 
 ```
@@ -42,7 +65,8 @@ python -m bot.main
 Diqqat: bitta token bilan bir vaqtda faqat bitta joyda ishlatish mumkin. Bot serverda ishlab
 turgan bo'lsa, lokal nusxa xato beradi (`Conflict: terminated by other getUpdates request`).
 
-Tekshiruv (Telegram'siz): `python -m tests.smoke_test`
+Tekshiruv (Telegram'siz): `python -m tests.smoke_test` va `python -m tests.parents_test`.
+Platforma bilan birga: `python -m tests.platform_test` (fayl boshida qanday ishga tushirish yozilgan).
 
 ## Serverga joylash
 
