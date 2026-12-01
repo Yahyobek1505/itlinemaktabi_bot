@@ -30,6 +30,10 @@ _classes: tuple[str, ...] = ()
 _classes_at = 0.0
 _sync_lock = asyncio.Lock()
 
+# Platforma tasdiqni hech bir o'quvchiga bog'lay olmasa chaqiriladi (main.py adminlarga ogohlantirish
+# yuborishni ulaydi). Har bir tasdiq uchun bir marta — needs_review yangidan paydo bo'lganda.
+on_not_found = None  # async (list[Consent]) -> None
+
 
 class PlatformError(Exception):
     pass
@@ -168,6 +172,7 @@ async def sync() -> int:
                 log.warning("Tasdiqlarni platformaga yuborib bo'lmadi (keyinroq qayta urinaman): %s", e)
                 break
             results = {r.get("external_id"): r for r in data.get("results", [])}
+            not_found = []
             async with Session() as session:
                 for consent, status in chunk:
                     r = results.get(f"bot:{consent.id}")
@@ -175,11 +180,19 @@ async def sync() -> int:
                         log.warning("Platforma tasdiq #%s ni qabul qilmadi: %s", consent.id, r)
                         continue
                     row = await session.get(PlatformSync, consent.id) or PlatformSync(consent_id=consent.id)
+                    was_flagged = bool(row.needs_review)
                     row.sent_status, row.sent_at = status, utcnow()
                     row.matched, row.needs_review = int(r.get("matched", 0)), bool(r.get("needs_review"))
                     session.add(row)
                     sent += 1
+                    if status == "confirmed" and row.needs_review and not was_flagged:
+                        not_found.append(consent)
                 await session.commit()
+            if not_found and on_not_found:
+                try:
+                    await on_not_found(not_found)
+                except Exception:
+                    log.exception("Topilmagan tasdiqlar haqida ogohlantirib bo'lmadi")
         if sent:
             log.info("Platformaga %d ta tasdiq yuborildi", sent)
         return sent

@@ -13,7 +13,7 @@ from aiogram.types import (
     BotCommandScopeChat,
 )
 
-from bot import daily, platform
+from bot import cards, daily, platform
 from bot.config import settings
 from bot.db import init_db
 from bot.handlers import router
@@ -35,6 +35,7 @@ async def _set_commands(bot: Bot) -> None:
         BotCommand(command="history", description="Oxirgi e'lonlar"),
         BotCommand(command="stats", description="Ota-onalar tasdig'i statistikasi"),
         BotCommand(command="pending", description="Telefon orqali kutilayotganlar"),
+        BotCommand(command="topilmadi", description="Platformada topilmagan tasdiqlar"),
         BotCommand(command="export", description="Excel hisobot"),
         BotCommand(command="setrules", description="Qoidalarni yuklash"),
         BotCommand(command="otaona", description="Ota-ona sifatida sinash"),
@@ -67,6 +68,8 @@ async def main() -> None:
     await bot.delete_webhook(drop_pending_updates=False)
     log.info("Bot ishga tushdi, adminlar soni: %d", len(settings.admin_ids))
     log.info("Platforma: %s", settings.platform_url if platform.enabled() else "ulanmagan")
+    # Platforma bog'lay olmagan tasdiq — adminlarga darhol «qaytarish» tugmasi bilan ogohlantirish
+    platform.on_not_found = lambda items: cards.alert_not_found(bot, items)
     # Fon vazifasi: yuborilmagan tasdiqlarni platformaga qayta yuborish va kunlik hisobot
     background = asyncio.create_task(daily.run(bot))
     try:

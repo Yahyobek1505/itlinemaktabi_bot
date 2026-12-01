@@ -303,6 +303,37 @@ async def main() -> None:
     check(redo.id != wrong.id and redo.status == "confirmed" and redo.children_text == "Aliyev Jasur (9-A)",
           "qayta ro'yxatdan o'tib, yangi tasdiq berdi (eski farzand qolmadi)")
 
+    # --- Platforma yangi tasdiqni bog'lay olmadi → adminlarga darhol «qaytarish» tugmasi bilan xabar
+    from bot import platform
+
+    async def fake_request(method, path, **kwargs):
+        items = kwargs["json"]["consents"]
+        return {"results": [{"external_id": c["external_id"], "status": "created",
+                             "matched": 0 if c["external_id"] == f"bot:{redo.id}" else 1,
+                             "needs_review": c["external_id"] == f"bot:{redo.id}"} for c in items]}
+
+    real_request, real_enabled = platform._request, platform.enabled
+    platform.enabled = lambda: True
+    platform._request = fake_request
+    platform.on_not_found = lambda items: cards.alert_not_found(bot, items)
+    try:
+        session.calls.clear()
+        await platform.sync()
+        alerts = [c for c in session.of(SendMessage) if c.chat_id == -500 and "Platformada topilmadi" in c.text]
+        check(len(alerts) == 1 and "Aliyeva Malika" in alerts[0].text, "faqat topilmagan tasdiq haqida ogohlantirish")
+        buttons = [b.callback_data for row in alerts[0].reply_markup.inline_keyboard for b in row]
+        check(f"c:re:{redo.id}" in buttons, "ogohlantirishda «qaytarish» tugmasi bor")
+        session.calls.clear()
+        await platform.sync()
+        check(not [c for c in session.of(SendMessage) if "Platformada topilmadi" in (c.text or "")],
+              "ikkinchi marta ogohlantirmaydi")
+        session.calls.clear()
+        await say(dp, bot, ADMIN, text="/stats")
+        check("bog'lanmagan: <b>1</b>" in last_text(session, 1), "/stats topilmaganlar sonini ko'rsatadi")
+    finally:
+        platform._request, platform.enabled = real_request, real_enabled
+        platform.on_not_found = None
+
     # --- Admin ota-ona rejimida sinaydi va qaytadi
     await say(dp, bot, ADMIN, text="/otaona")
     await say(dp, bot, ADMIN, text="/start")
