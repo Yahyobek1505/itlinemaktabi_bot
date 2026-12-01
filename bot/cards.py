@@ -49,7 +49,7 @@ def card_text(c: Consent) -> str:
 
 def card_kb(c: Consent) -> InlineKeyboardMarkup | None:
     # Ism-familiya maktab ro'yxatiga mos kelmasa — ota-ona boshidan ro'yxatdan o'tadi
-    rereg = [InlineKeyboardButton(text="🔄 Ma'lumot noto'g'ri — qayta ro'yxatdan o'tsin",
+    rereg = [InlineKeyboardButton(text="🔄 Ism-familiya noto'g'ri — qaytarish",
                                   callback_data=f"c:re:{c.id}")]
     if c.status == "pending":
         return InlineKeyboardMarkup(inline_keyboard=[[
@@ -70,13 +70,27 @@ def destinations() -> list[int]:
     return [settings.consent_chat_id] if settings.consent_chat_id else sorted(settings.admin_ids)
 
 
-async def send_card(bot: Bot, c: Consent, chat_ids: list[int] | None = None) -> None:
+NOT_FOUND_HEAD = (
+    "⚠️ <b>Platformada topilmadi</b>\n"
+    "Ota-ona yoki farzand ism-familiyasi maktab ro'yxatiga mos kelmadi. Tekshiring:\n"
+    "• yozuvda xato bo'lsa — «🔄 Ism-familiya noto'g'ri — qaytarish» (ota-ona qaytadan ro'yxatdan o'tadi);\n"
+    "• to'g'ri bo'lsa — platformada «Ko'rib chiqish kerak» bo'limida o'quvchiga bog'lang.\n\n"
+)
+
+
+async def send_card(bot: Bot, c: Consent, chat_ids: list[int] | None = None, head: str = "") -> None:
     for chat_id in chat_ids or destinations():
         try:
             if c.voice_file_id:
-                await bot.send_voice(chat_id, c.voice_file_id, caption=card_text(c),
+                await bot.send_voice(chat_id, c.voice_file_id, caption=head + card_text(c),
                                      reply_markup=card_kb(c))
             else:
-                await bot.send_message(chat_id, card_text(c), reply_markup=card_kb(c))
+                await bot.send_message(chat_id, head + card_text(c), reply_markup=card_kb(c))
         except Exception:
             log.exception("Tasdiq kartochkasini %s ga yuborib bo'lmadi", chat_id)
+
+
+async def alert_not_found(bot: Bot, items: list[Consent]) -> None:
+    """Platforma bog'lay olmagan tasdiqlar — adminlarga darhol, «qaytarish» tugmasi bilan."""
+    for c in items:
+        await send_card(bot, c, head=NOT_FOUND_HEAD)
