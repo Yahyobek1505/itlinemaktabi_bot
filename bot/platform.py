@@ -15,7 +15,7 @@ import time
 from datetime import timezone
 
 import aiohttp
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from bot.config import settings
 from bot.db import Session
@@ -157,11 +157,45 @@ async def _due() -> list[tuple[Consent, str]]:
         return due
 
 
+async def _cleanup_orphans() -> None:
+    """Botda o'chirilgan tasdiqlar (/reset) — platformada bekor qilinadi, sinxron yozuvi o'chiriladi.
+
+    Yozuv qolib ketsa ikki xato bo'ladi: platformada «Ko'rib chiqish kerak» ro'yxatida egasiz tasdiq
+    turib qoladi, SQLite esa o'chirilgan raqamni keyingi tasdiqqa beradi va u «allaqachon yuborilgan»
+    deb hisoblanib, platformaga umuman bormaydi."""
+    async with Session() as session:
+        rows = list(await session.scalars(
+            select(PlatformSync).outerjoin(Consent, Consent.id == PlatformSync.consent_id)
+            .where(Consent.id.is_(None))
+        ))
+    if not rows:
+        return
+    done = [r.consent_id for r in rows if r.sent_status != "confirmed"]
+    revoke = [r.consent_id for r in rows if r.sent_status == "confirmed"]
+    if revoke:
+        now = _iso(utcnow())
+        items = [{"external_id": f"bot:{cid}", "parent_name": "—", "method": "text", "rules_version": 1,
+                  "status": "revoked", "confirmed_at": now, "children": []} for cid in revoke]
+        try:
+            data = await _request("POST", "consents/", json={"consents": items})
+        except PlatformError as e:
+            log.warning("O'chirilgan tasdiqlarni platformada bekor qilib bo'lmadi (keyinroq qayta): %s", e)
+            return
+        ok = {r.get("external_id") for r in data.get("results", []) if r.get("status") in ("created", "updated")}
+        done += [cid for cid in revoke if f"bot:{cid}" in ok]
+    if done:
+        async with Session() as session:
+            await session.execute(delete(PlatformSync).where(PlatformSync.consent_id.in_(done)))
+            await session.commit()
+        log.info("Botda o'chirilgan %d ta tasdiqning platformadagi yozuvi tozalandi", len(done))
+
+
 async def sync() -> int:
     """Yuborilmagan tasdiqlarni platformaga yuboradi. Nechtasi qabul qilinganini qaytaradi."""
     if not enabled():
         return 0
     async with _sync_lock:
+        await _cleanup_orphans()
         due = await _due()
         sent = 0
         for i in range(0, len(due), 100):
