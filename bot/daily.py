@@ -1,6 +1,6 @@
 """Fon vazifalari: yuborilmagan tasdiqlarni platformaga qayta yuborish va kunlik hisobot.
 
-  • har 10 daqiqada — platformaga yuborilmay qolgan tasdiqlar (internet uzilgan va h.k.);
+  • har daqiqada — platformaga yuborilmay qolgan tasdiqlar va platformada bekor qilingan tasdiqlar;
   • har kuni DAILY_REPORT_AT da (Toshkent) — adminlarga «bugun kim tasdiqladi» va umumiy holat.
 """
 import asyncio
@@ -19,7 +19,7 @@ from bot.models import Consent
 
 log = logging.getLogger(__name__)
 
-RETRY_EVERY = 600
+RETRY_EVERY = 60  # platformada bekor qilingan tasdiq ota-onaga 1 daqiqada yetib boradi
 
 
 def _report_time() -> tuple[int, int] | None:

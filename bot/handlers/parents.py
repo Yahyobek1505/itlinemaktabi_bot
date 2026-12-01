@@ -306,6 +306,10 @@ async def cmd_start(message: Message, bot: Bot) -> None:
         if is_admin(user.id):
             await message.answer("ℹ️ Admin: avval /admin bilan qaytib, /setrules orqali qoidalarni yuklang.")
         return
+    if parent.step == "name":
+        # Ro'yxatdan o'tishning boshi (qoidalar o'qilgan yoki tasdig'i bekor qilingan) — ism-familiya
+        await prompt(bot, message.chat.id, parent)
+        return
     if parent.step not in ("read", "done", "phone_wait"):
         # Yarim yo'lda qolgan — davom ettiramiz
         await message.answer("Davom etamiz 👇")

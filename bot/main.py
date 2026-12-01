@@ -54,6 +54,13 @@ async def _set_commands(bot: Bot) -> None:
     )
 
 
+async def _notify_cancelled(bot: Bot, items) -> None:
+    from bot.handlers.consent_admin import notify_cancelled
+
+    for consent, reason in items:
+        await notify_cancelled(bot, consent.parent_id, reason)
+
+
 async def main() -> None:
     bot = Bot(settings.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     dp = Dispatcher(storage=MemoryStorage())
@@ -70,6 +77,7 @@ async def main() -> None:
     log.info("Platforma: %s", settings.platform_url if platform.enabled() else "ulanmagan")
     # Platforma bog'lay olmagan tasdiq — adminlarga darhol «qaytarish» tugmasi bilan ogohlantirish
     platform.on_not_found = lambda items: cards.alert_not_found(bot, items)
+    platform.on_cancelled = lambda items: _notify_cancelled(bot, items)
     # Fon vazifasi: yuborilmagan tasdiqlarni platformaga qayta yuborish va kunlik hisobot
     background = asyncio.create_task(daily.run(bot))
     try:

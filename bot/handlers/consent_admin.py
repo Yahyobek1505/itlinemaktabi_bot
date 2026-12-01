@@ -18,7 +18,7 @@ from bot import rules as rules_mod
 from bot.cards import METHODS, STATUSES, card_kb, card_text, fmt_time
 from bot.config import parent_test_mode
 from bot.filters import AdminMode, IsAdmin
-from bot.handlers.parents import method_prompt, prompt
+from bot.handlers.parents import prompt
 
 log = logging.getLogger(__name__)
 
@@ -208,14 +208,28 @@ async def cmd_export(message: Message) -> None:
 # --- Kartochka tugmalari
 
 
-REREGISTER_TEXT = (
-    "⚠️ Kiritgan ma'lumotlaringiz maktab ro'yxatidagi ma'lumotlarga mos kelmadi, "
-    "shuning uchun tasdig'ingiz bekor qilindi.\n\n"
-    "Iltimos, qaytadan ro'yxatdan o'ting. O'zingizning va farzandingizning "
-    "<b>familiya va ismini maktabga topshirilgan hujjatlardagidek</b> to'liq yozing. "
-    "Telefon raqamingizni «📱 Raqamimni yuborish» tugmasi orqali yuborsangiz, bot farzandlaringizni "
-    "maktab ro'yxatidan o'zi topadi."
+CANCELLED_TEXT = (
+    "❌ <b>Tasdig'ingiz bekor qilindi.</b>\n"
+    "{reason}"
+    "Iltimos, qaytadan ro'yxatdan o'ting: o'zingizning va farzandingizning "
+    "<b>familiya va ismini maktabga topshirilgan hujjatlardagidek</b> to'liq yozing, so'ng "
+    "roziligingizni qayta tasdiqlang. Telefon raqamingizni «📱 Raqamimni yuborish» tugmasi orqali "
+    "yuborsangiz, bot farzandlaringizni maktab ro'yxatidan o'zi topadi."
 )
+DEFAULT_REASON = (
+    "Sabab: ism-familiyalar maktab ro'yxatiga mos kelmadi yoki tasdiq talab qilinganidek berilmadi.\n\n"
+)
+
+
+async def notify_cancelled(bot: Bot, parent_id: int, reason: str = "") -> None:
+    """Tasdig'i bekor qilingan ota-onaga xabar va ro'yxatdan o'tishning birinchi savoli (ism-familiya)."""
+    reason_text = f"Sabab: {escape(reason, quote=False)}\n\n" if reason else DEFAULT_REASON
+    try:
+        await bot.send_message(parent_id, CANCELLED_TEXT.format(reason=reason_text))
+        parent = await consents.get_parent(parent_id)
+        await prompt(bot, parent_id, parent)
+    except Exception:
+        log.warning("Ota-onaga xabar yuborib bo'lmadi: %s", parent_id)
 
 
 async def _refresh_card(cb: CallbackQuery, consent) -> None:
@@ -236,21 +250,17 @@ async def _already_reviewed(cb: CallbackQuery) -> None:
         pass
 
 
-@router.callback_query(F.data.startswith("c:re:"))
-async def on_reregister(cb: CallbackQuery, bot: Bot) -> None:
+# «c:no» — eski kartochkalardagi «Rad etish» / «Bog'lanib bo'lmadi» tugmalari: endi ular ham to'liq bekor qiladi
+@router.callback_query(F.data.startswith("c:re:") | F.data.startswith("c:no:"))
+async def on_cancel(cb: CallbackQuery, bot: Bot) -> None:
     consent = await consents.reregister(int(cb.data.split(":")[2]), cb.from_user.full_name)
     if consent is None:
         await _already_reviewed(cb)
         return
-    await cb.answer("Bekor qilindi: ota-ona qayta ro'yxatdan o'tadi")
+    await cb.answer("Bekor qilindi: ota-ona qaytadan ro'yxatdan o'tadi")
     platform.sync_soon()  # platformada ham bekor qilinadi
     await _refresh_card(cb, consent)
-    try:
-        await bot.send_message(consent.parent_id, REREGISTER_TEXT)
-        parent = await consents.get_parent(consent.parent_id)
-        await prompt(bot, consent.parent_id, parent)
-    except Exception:
-        log.warning("Ota-onaga xabar yuborib bo'lmadi: %s", consent.parent_id)
+    await notify_cancelled(bot, consent.parent_id)
 
 
 @private.message(Command("topilmadi"))
@@ -261,7 +271,7 @@ async def cmd_not_found(message: Message, bot: Bot) -> None:
         return
     await message.answer(
         f"🔍 Platformada o'quvchiga bog'lanmagan tasdiqlar: {len(items)} ta.\n"
-        "Ma'lumot noto'g'ri bo'lsa — «🔄 qayta ro'yxatdan o'tsin» tugmasini bosing. "
+        "Ma'lumot noto'g'ri bo'lsa — «❌ Tasdiqni bekor qilish» tugmasini bosing. "
         "To'g'ri bo'lsa, platformada «Ko'rib chiqish kerak» bo'limida o'quvchiga bog'lang."
     )
     for consent in items[:30]:
@@ -270,33 +280,20 @@ async def cmd_not_found(message: Message, bot: Bot) -> None:
         await message.answer(f"…va yana {len(items) - 30} ta.")
 
 
-@router.callback_query(F.data.startswith("c:"))
-async def on_card(cb: CallbackQuery, bot: Bot) -> None:
-    _, action, raw_id = cb.data.split(":")
-    status = "confirmed" if action == "ok" else "rejected"
-    reviewer = cb.from_user.full_name
-    consent = await consents.review(int(raw_id), status, reviewer)
+@router.callback_query(F.data.startswith("c:ok:"))
+async def on_confirm(cb: CallbackQuery, bot: Bot) -> None:
+    consent = await consents.review(int(cb.data.split(":")[2]), "confirmed", cb.from_user.full_name)
     if consent is None:
         await _already_reviewed(cb)
         return
-
     await cb.answer("Saqlandi")
-    platform.sync_soon()  # tasdiq yoki rad etish — platformadagi checklist yangilanadi
+    platform.sync_soon()  # platformadagi checklist yangilanadi
     await _refresh_card(cb, consent)
-
     try:
-        if status == "confirmed":
-            await bot.send_message(
-                consent.parent_id,
-                "✅ Administrator tasdig'ingizni qabul qildi. Rahmat!\n"
-                "Maktab e'lonlari va xabarlari shu bot orqali keladi.",
-            )
-        else:
-            await bot.send_message(
-                consent.parent_id,
-                "⚠️ Tasdig'ingiz qabul qilinmadi. Iltimos, roziligingizni qaytadan tasdiqlang.",
-            )
-            parent = await consents.get_parent(consent.parent_id)
-            await method_prompt(bot, consent.parent_id, parent)
+        await bot.send_message(
+            consent.parent_id,
+            "✅ Administrator tasdig'ingizni qabul qildi. Rahmat!\n"
+            "Maktab e'lonlari va xabarlari shu bot orqali keladi.",
+        )
     except Exception:
         log.warning("Ota-onaga xabar yuborib bo'lmadi: %s", consent.parent_id)
