@@ -33,6 +33,8 @@ _sync_lock = asyncio.Lock()
 # Platforma tasdiqni hech bir o'quvchiga bog'lay olmasa chaqiriladi (main.py adminlarga ogohlantirish
 # yuborishni ulaydi). Har bir tasdiq uchun bir marta — needs_review yangidan paydo bo'lganda.
 on_not_found = None  # async (list[Consent]) -> None
+# Administrator platformada bekor qilgan tasdiqlar: ota-onaga xabar (main.py ulaydi)
+on_cancelled = None  # async (list[tuple[Consent, str]]) -> None
 
 
 class PlatformError(Exception):
@@ -190,12 +192,46 @@ async def _cleanup_orphans() -> None:
         log.info("Botda o'chirilgan %d ta tasdiqning platformadagi yozuvi tozalandi", len(done))
 
 
+async def _apply_cancellations() -> None:
+    """Administrator platformada bekor qilgan tasdiqlar: botda ham bekor qilinadi, ota-ona ro'yxatdan
+    o'tishning boshiga qaytariladi va unga xabar boriladi (on_cancelled)."""
+    from bot import consents  # consents platformani import qilmaydi, lekin modul yuklanishini yengil tutamiz
+
+    try:
+        data = await _request("GET", "cancelled/")
+    except PlatformError as e:
+        log.warning("Platformada bekor qilinganlarni olib bo'lmadi: %s", e)
+        return
+    done = []
+    for item in data.get("items", []):
+        ext = str(item.get("external_id", ""))
+        if not (ext.startswith("bot:") and ext[4:].isdigit()):
+            continue
+        consent = await consents.reregister(int(ext[4:]), "Platforma administratori")
+        if consent is None:
+            continue  # allaqachon bekor qilingan yoki botda yo'q
+        async with Session() as session:
+            row = await session.get(PlatformSync, consent.id) or PlatformSync(consent_id=consent.id)
+            row.sent_status, row.sent_at, row.needs_review = "revoked", utcnow(), False
+            session.add(row)
+            await session.commit()
+        done.append((consent, str(item.get("reason") or "")))
+    if done:
+        log.info("Platformada bekor qilingan %d ta tasdiq botda ham bekor qilindi", len(done))
+        if on_cancelled:
+            try:
+                await on_cancelled(done)
+            except Exception:
+                log.exception("Bekor qilingan tasdiqlar haqida ota-onalarga yozib bo'lmadi")
+
+
 async def sync() -> int:
     """Yuborilmagan tasdiqlarni platformaga yuboradi. Nechtasi qabul qilinganini qaytaradi."""
     if not enabled():
         return 0
     async with _sync_lock:
         await _cleanup_orphans()
+        await _apply_cancellations()
         due = await _due()
         sent = 0
         for i in range(0, len(due), 100):

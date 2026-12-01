@@ -208,13 +208,22 @@ async def main() -> None:
     check(len(saved) == 1 and open(f"{_tmp}/voices/{saved[0]}", "rb").read() == b"OggS-fake",
           "ovozli xabar serverga saqlandi")
 
-    # --- Admin ovozli tasdiqni rad etadi → ota-onaga qayta so'raladi
+    # --- Admin ovozli tasdiqni bekor qiladi (eski kartochkadagi «c:no» ham) → ota-ona boshidan ro'yxatdan o'tadi
     consent_id = (await consents.last_consent(51)).id
     session.calls.clear()
     await dp.feed_update(bot, press(f"c:no:{consent_id}", ADMIN))
     edited = [c.caption for c in session.of(EditMessageCaption)] + [c.text for c in session.of(EditMessageText)]
     check(any("Rad etilgan" in t for t in edited), "kartochka «rad etilgan» bo'ldi")
-    check(any("qabul qilinmadi" in t for t in texts_to(session, 51)), "ota-onaga rad etilgani aytildi")
+    sent = texts_to(session, 51)
+    check(any("Tasdig'ingiz bekor qilindi" in t for t in sent), "ota-onaga bekor qilingani aytildi")
+    check("familiyasi, ismi" in sent[-1], "darhol ism-familiya so'raldi")
+    session.calls.clear()
+    await say(dp, bot, PARENT2, text="/start")
+    check("familiyasi, ismi" in last_text(session, 51) and not any("Davom etamiz" in t for t in texts_to(session, 51)),
+          "/start — «davom etamiz» emas, ro'yxatdan o'tish boshi")
+    for text in ("Karimova Nodira", "+998 93 555 44 33", "Karimov Aziz", "7-V"):
+        await say(dp, bot, PARENT2, text=text)
+    await dp.feed_update(bot, press("p:next", PARENT2))
 
     # --- Endi telefon usuli
     await dp.feed_update(bot, press("p:m:phone", PARENT2))
@@ -307,7 +316,11 @@ async def main() -> None:
     # --- Platforma yangi tasdiqni bog'lay olmadi → adminlarga darhol «qaytarish» tugmasi bilan xabar
     from bot import platform
 
+    cancelled_on_platform = []
+
     async def fake_request(method, path, **kwargs):
+        if path == "cancelled/":
+            return {"items": list(cancelled_on_platform)}
         items = kwargs["json"]["consents"]
         return {"results": [{"external_id": c["external_id"], "status": "created",
                              "matched": 0 if c["external_id"] == f"bot:{redo.id}" else 1,
@@ -336,7 +349,8 @@ async def main() -> None:
         posted = []
 
         async def recording_request(method, path, **kwargs):
-            posted.extend(kwargs["json"]["consents"])
+            if "json" in kwargs:
+                posted.extend(kwargs["json"]["consents"])
             return await fake_request(method, path, **kwargs)
 
         platform._request = recording_request
@@ -351,9 +365,31 @@ async def main() -> None:
         posted.clear()
         await platform.sync()
         check(not posted, "qayta sinxronda hech narsa yuborilmaydi")
+
+        # Administrator platformada bekor qildi → bot ota-onaga yozadi va ro'yxatdan o'tish boshiga qaytaradi
+        from bot.main import _notify_cancelled
+        platform.on_cancelled = lambda items: _notify_cancelled(bot, items)
+        first = await consents.last_consent(50)
+        check(first.status == "confirmed", "birinchi ota-ona tasdiqlagan holatda")
+        cancelled_on_platform.append({"external_id": f"bot:{first.id}", "reason": "Farzand ro'yxatda topilmadi"})
+        session.calls.clear()
+        posted.clear()
+        await platform.sync()
+        sent = texts_to(session, 50)
+        check(any("Tasdig'ingiz bekor qilindi" in t and "Farzand ro'yxatda topilmadi" in t for t in sent),
+              "ota-onaga platformadagi sabab bilan bekor qilingani aytildi")
+        check("familiyasi, ismi" in sent[-1], "ota-ona ism-familiya savoliga o'tdi")
+        p50 = await consents.get_parent(50)
+        check((await consents.last_consent(50)).status == "rejected" and p50.step == "name"
+              and not p50.children, "botda ham bekor qilindi, ma'lumotlar tozalandi")
+        check(not posted, "platformaga qayta «bekor» yuborilmaydi")
+        session.calls.clear()
+        await platform.sync()
+        check(not texts_to(session, 50), "ikkinchi marta xabar yuborilmaydi")
     finally:
         platform._request, platform.enabled = real_request, real_enabled
         platform.on_not_found = None
+        platform.on_cancelled = None
 
     # --- Admin ota-ona rejimida sinaydi va qaytadi
     await say(dp, bot, ADMIN, text="/otaona")

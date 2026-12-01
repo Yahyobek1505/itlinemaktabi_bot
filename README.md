@@ -22,7 +22,7 @@ Har bir xabar oxiriga imzo qo'shiladi (masalan, "📢 IT Line Maktabi ma'muriyat
 | `/stats` | Ota-onalar tasdig'i statistikasi |
 | `/pending` | Telefon orqali tasdiq kutayotganlar |
 | `/export` | Tasdiqlar Excel hisoboti |
-| `/topilmadi` | Platformada o'quvchiga bog'lanmagan tasdiqlar. Bunday tasdiq kelishi bilan bot adminlarga o'zi ham «⚠️ Platformada topilmadi» xabarini yuboradi. «🔄 Ism-familiya noto'g'ri — qaytarish» tugmasi tasdiqni bekor qiladi va ota-onani ro'yxatdan o'tishning boshiga qaytaradi |
+| `/topilmadi` | Platformada o'quvchiga bog'lanmagan tasdiqlar. Bunday tasdiq kelishi bilan bot adminlarga o'zi ham «⚠️ Platformada topilmadi» xabarini yuboradi. «❌ Tasdiqni bekor qilish» tugmasi tasdiqni bekor qiladi: ota-onaga xabar boradi va u ro'yxatdan o'tishning boshidan (ism-familiyadan) qayta boshlaydi |
 | `/otaona` | Ota-ona sifatida sinab ko'rish (`/reset` — qaytadan, `/admin` — qaytish) |
 | `/cancel` | Tayyorlangan e'lonni bekor qilish |
 | `/help` | Yordam |
@@ -49,7 +49,7 @@ Har bir tasdiq kartochka bo'lib adminlarga (yoki `CONSENT_CHAT_ID` guruhiga) tus
   «To'g'rimi?» deb so'raydi — ism va sinfni qo'lda yozmaydi;
 - sinf tugmalari platformadagi sinflardan olinadi;
 - har bir tasdiq platformaning **Hisobotlar → Qoidalar tasdig'i** checklistiga darhol tushadi
-  (bitta ota-ona — uning hamma farzandlari belgilanadi), yuborilmay qolsa har 10 daqiqada qayta yuboriladi;
+  (bitta ota-ona — uning hamma farzandlari belgilanadi), yuborilmay qolsa har daqiqada qayta yuboriladi; platformada «Bekor qilish» bosilsa, bot bir daqiqa ichida ota-onaga xabar beradi va uni qaytadan ro'yxatdan o'tkazadi;
 - har kuni `DAILY_REPORT_AT` (standart 20:00) da adminlarga kunlik hisobot keladi.
 
 Batafsil: platforma repozitoriyasidagi `docs/BOT-INTEGRATSIYA.md`.

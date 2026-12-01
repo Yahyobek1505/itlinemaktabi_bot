@@ -48,21 +48,14 @@ def card_text(c: Consent) -> str:
 
 
 def card_kb(c: Consent) -> InlineKeyboardMarkup | None:
-    # Ism-familiya maktab ro'yxatiga mos kelmasa — ota-ona boshidan ro'yxatdan o'tadi
-    rereg = [InlineKeyboardButton(text="🔄 Ism-familiya noto'g'ri — qaytarish",
-                                  callback_data=f"c:re:{c.id}")]
+    # Har qanday bekor qilish — ota-ona boshidan (ism-familiyadan) qayta ro'yxatdan o'tadi
+    cancel = InlineKeyboardButton(text="❌ Tasdiqni bekor qilish", callback_data=f"c:re:{c.id}")
     if c.status == "pending":
         return InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(text="✅ Telefonda tasdiqladi", callback_data=f"c:ok:{c.id}"),
-            InlineKeyboardButton(text="❌ Bog'lanib bo'lmadi", callback_data=f"c:no:{c.id}"),
-        ], rereg])
-    if c.status == "confirmed" and c.reviewed_by is None:
-        # Yozma/ovozli tasdiq noto'g'ri bo'lsa (masalan, bo'sh ovozli xabar) admin rad eta oladi
-        return InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="❌ Rad etish (tasdiqni qayta so'rash)", callback_data=f"c:no:{c.id}"),
-        ], rereg])
+        ], [cancel]])
     if c.status == "confirmed":
-        return InlineKeyboardMarkup(inline_keyboard=[rereg])
+        return InlineKeyboardMarkup(inline_keyboard=[[cancel]])
     return None
 
 
@@ -73,7 +66,7 @@ def destinations() -> list[int]:
 NOT_FOUND_HEAD = (
     "⚠️ <b>Platformada topilmadi</b>\n"
     "Ota-ona yoki farzand ism-familiyasi maktab ro'yxatiga mos kelmadi. Tekshiring:\n"
-    "• yozuvda xato bo'lsa — «🔄 Ism-familiya noto'g'ri — qaytarish» (ota-ona qaytadan ro'yxatdan o'tadi);\n"
+    "• yozuvda xato bo'lsa — «❌ Tasdiqni bekor qilish» (ota-ona qaytadan ro'yxatdan o'tadi);\n"
     "• to'g'ri bo'lsa — platformada «Ko'rib chiqish kerak» bo'limida o'quvchiga bog'lang.\n\n"
 )
 
