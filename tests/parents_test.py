@@ -44,7 +44,8 @@ from openpyxl import load_workbook  # noqa: E402
 
 from bot import cards, consents, groups  # noqa: E402
 from bot.db import Session, init_db  # noqa: E402
-from bot.models import PlatformSync  # noqa: E402
+from bot.models import Consent, PlatformSync  # noqa: E402
+from sqlalchemy import delete as sa_delete  # noqa: E402
 from bot.handlers import router  # noqa: E402
 from tests.smoke_test import (  # noqa: E402
     ADMIN,
@@ -330,6 +331,26 @@ async def main() -> None:
         session.calls.clear()
         await say(dp, bot, ADMIN, text="/stats")
         check("bog'lanmagan: <b>1</b>" in last_text(session, 1), "/stats topilmaganlar sonini ko'rsatadi")
+
+        # Tasdiq botda o'chirildi (/reset kabi) → platformada bekor qilinadi, sinxron yozuvi tozalanadi
+        posted = []
+
+        async def recording_request(method, path, **kwargs):
+            posted.extend(kwargs["json"]["consents"])
+            return await fake_request(method, path, **kwargs)
+
+        platform._request = recording_request
+        async with Session() as s:
+            await s.execute(sa_delete(Consent).where(Consent.id == redo.id))
+            await s.commit()
+        await platform.sync()
+        check([(p["external_id"], p["status"]) for p in posted] == [(f"bot:{redo.id}", "revoked")],
+              "o'chirilgan tasdiq platformada bekor qilindi")
+        async with Session() as s:
+            check(await s.get(PlatformSync, redo.id) is None, "eski sinxron yozuv o'chirildi (raqam qayta ishlatilsa ham yuboriladi)")
+        posted.clear()
+        await platform.sync()
+        check(not posted, "qayta sinxronda hech narsa yuborilmaydi")
     finally:
         platform._request, platform.enabled = real_request, real_enabled
         platform.on_not_found = None

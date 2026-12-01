@@ -287,6 +287,7 @@ async def cmd_reset(message: Message) -> None:
         await session.execute(delete(Child).where(Child.parent_id == uid))
         await session.execute(delete(Parent).where(Parent.user_id == uid))
         await session.commit()
+    platform.sync_soon()  # platformaga yuborilgan sinov tasdiqlari u yerda ham bekor qilinadi
     await message.answer("🧹 Sinov ma'lumotlaringiz o'chirildi. /start bilan qaytadan boshlang.")
 
 
