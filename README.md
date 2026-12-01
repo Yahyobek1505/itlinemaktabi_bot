@@ -22,6 +22,7 @@ Har bir xabar oxiriga imzo qo'shiladi (masalan, "📢 IT Line Maktabi ma'muriyat
 | `/stats` | Ota-onalar tasdig'i statistikasi |
 | `/pending` | Telefon orqali tasdiq kutayotganlar |
 | `/export` | Tasdiqlar Excel hisoboti |
+| `/topilmadi` | Platformada o'quvchiga bog'lanmagan tasdiqlar. Kartochkadagi «🔄 Ma'lumot noto'g'ri — qayta ro'yxatdan o'tsin» tugmasi tasdiqni bekor qiladi va ota-onani ro'yxatdan o'tishning boshiga qaytaradi |
 | `/otaona` | Ota-ona sifatida sinab ko'rish (`/reset` — qaytadan, `/admin` — qaytish) |
 | `/cancel` | Tayyorlangan e'lonni bekor qilish |
 | `/help` | Yordam |

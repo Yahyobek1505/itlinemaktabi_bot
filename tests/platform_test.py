@@ -9,6 +9,11 @@ import asyncio
 import os
 import tempfile
 
+_url = os.environ.get("PLATFORM_URL", "")
+if not _url.startswith(("http://127.0.0.1", "http://localhost")):
+    # .env dagi haqiqiy platformaga test tasdiqlari yuborilmasin
+    raise SystemExit("PLATFORM_URL lokal server bo'lishi kerak (masalan http://127.0.0.1:8099)")
+
 _tmp = tempfile.mkdtemp()
 os.environ.update({
     "BOT_TOKEN": "123456:TEST-token",
