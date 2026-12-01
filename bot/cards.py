@@ -48,16 +48,21 @@ def card_text(c: Consent) -> str:
 
 
 def card_kb(c: Consent) -> InlineKeyboardMarkup | None:
+    # Ism-familiya maktab ro'yxatiga mos kelmasa — ota-ona boshidan ro'yxatdan o'tadi
+    rereg = [InlineKeyboardButton(text="🔄 Ma'lumot noto'g'ri — qayta ro'yxatdan o'tsin",
+                                  callback_data=f"c:re:{c.id}")]
     if c.status == "pending":
         return InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(text="✅ Telefonda tasdiqladi", callback_data=f"c:ok:{c.id}"),
             InlineKeyboardButton(text="❌ Bog'lanib bo'lmadi", callback_data=f"c:no:{c.id}"),
-        ]])
+        ], rereg])
     if c.status == "confirmed" and c.reviewed_by is None:
         # Yozma/ovozli tasdiq noto'g'ri bo'lsa (masalan, bo'sh ovozli xabar) admin rad eta oladi
         return InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="❌ Rad etish (qayta so'rash)", callback_data=f"c:no:{c.id}"),
-        ]])
+            InlineKeyboardButton(text="❌ Rad etish (tasdiqni qayta so'rash)", callback_data=f"c:no:{c.id}"),
+        ], rereg])
+    if c.status == "confirmed":
+        return InlineKeyboardMarkup(inline_keyboard=[rereg])
     return None
 
 

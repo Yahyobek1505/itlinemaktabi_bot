@@ -18,7 +18,7 @@ from bot import rules as rules_mod
 from bot.cards import METHODS, STATUSES, card_kb, card_text, fmt_time
 from bot.config import parent_test_mode
 from bot.filters import AdminMode, IsAdmin
-from bot.handlers.parents import method_prompt
+from bot.handlers.parents import method_prompt, prompt
 
 log = logging.getLogger(__name__)
 
@@ -127,6 +127,9 @@ async def cmd_stats(message: Message) -> None:
         left = await platform.pending_count()
         lines.append("\n🔗 Platforma: " + (f"{left} ta tasdiq hali yuborilmagan (avtomatik qayta yuboriladi)"
                                          if left else "hammasi yuborilgan ✅"))
+        missing = len(await consents.not_found_on_platform())
+        if missing:
+            lines.append(f"🔍 Platformada o'quvchiga bog'lanmagan: <b>{missing}</b> (/topilmadi)")
     lines.append("\nTo'liq ro'yxat: /export")
     await message.answer("\n".join(lines))
 
@@ -205,22 +208,17 @@ async def cmd_export(message: Message) -> None:
 # --- Kartochka tugmalari
 
 
-@router.callback_query(F.data.startswith("c:"))
-async def on_card(cb: CallbackQuery, bot: Bot) -> None:
-    _, action, raw_id = cb.data.split(":")
-    status = "confirmed" if action == "ok" else "rejected"
-    reviewer = cb.from_user.full_name
-    consent = await consents.review(int(raw_id), status, reviewer)
-    if consent is None:
-        await cb.answer("Bu tasdiq allaqachon ko'rib chiqilgan.", show_alert=True)
-        try:
-            await cb.message.edit_reply_markup(reply_markup=None)
-        except TelegramBadRequest:
-            pass
-        return
+REREGISTER_TEXT = (
+    "⚠️ Kiritgan ma'lumotlaringiz maktab ro'yxatidagi ma'lumotlarga mos kelmadi, "
+    "shuning uchun tasdig'ingiz bekor qilindi.\n\n"
+    "Iltimos, qaytadan ro'yxatdan o'ting. O'zingizning va farzandingizning "
+    "<b>familiya va ismini maktabga topshirilgan hujjatlardagidek</b> to'liq yozing. "
+    "Telefon raqamingizni «📱 Raqamimni yuborish» tugmasi orqali yuborsangiz, bot farzandlaringizni "
+    "maktab ro'yxatidan o'zi topadi."
+)
 
-    await cb.answer("Saqlandi")
-    platform.sync_soon()  # tasdiq yoki rad etish — platformadagi checklist yangilanadi
+
+async def _refresh_card(cb: CallbackQuery, consent) -> None:
     try:
         if cb.message.voice:
             await cb.message.edit_caption(caption=card_text(consent), reply_markup=card_kb(consent))
@@ -228,6 +226,63 @@ async def on_card(cb: CallbackQuery, bot: Bot) -> None:
             await cb.message.edit_text(card_text(consent), reply_markup=card_kb(consent))
     except TelegramBadRequest:
         pass
+
+
+async def _already_reviewed(cb: CallbackQuery) -> None:
+    await cb.answer("Bu tasdiq allaqachon ko'rib chiqilgan.", show_alert=True)
+    try:
+        await cb.message.edit_reply_markup(reply_markup=None)
+    except TelegramBadRequest:
+        pass
+
+
+@router.callback_query(F.data.startswith("c:re:"))
+async def on_reregister(cb: CallbackQuery, bot: Bot) -> None:
+    consent = await consents.reregister(int(cb.data.split(":")[2]), cb.from_user.full_name)
+    if consent is None:
+        await _already_reviewed(cb)
+        return
+    await cb.answer("Bekor qilindi: ota-ona qayta ro'yxatdan o'tadi")
+    platform.sync_soon()  # platformada ham bekor qilinadi
+    await _refresh_card(cb, consent)
+    try:
+        await bot.send_message(consent.parent_id, REREGISTER_TEXT)
+        parent = await consents.get_parent(consent.parent_id)
+        await prompt(bot, consent.parent_id, parent)
+    except Exception:
+        log.warning("Ota-onaga xabar yuborib bo'lmadi: %s", consent.parent_id)
+
+
+@private.message(Command("topilmadi"))
+async def cmd_not_found(message: Message, bot: Bot) -> None:
+    items = await consents.not_found_on_platform()
+    if not items:
+        await message.answer("Platformada topilmagan tasdiq yo'q ✅")
+        return
+    await message.answer(
+        f"🔍 Platformada o'quvchiga bog'lanmagan tasdiqlar: {len(items)} ta.\n"
+        "Ma'lumot noto'g'ri bo'lsa — «🔄 qayta ro'yxatdan o'tsin» tugmasini bosing. "
+        "To'g'ri bo'lsa, platformada «Ko'rib chiqish kerak» bo'limida o'quvchiga bog'lang."
+    )
+    for consent in items[:30]:
+        await cards.send_card(bot, consent, [message.chat.id])
+    if len(items) > 30:
+        await message.answer(f"…va yana {len(items) - 30} ta.")
+
+
+@router.callback_query(F.data.startswith("c:"))
+async def on_card(cb: CallbackQuery, bot: Bot) -> None:
+    _, action, raw_id = cb.data.split(":")
+    status = "confirmed" if action == "ok" else "rejected"
+    reviewer = cb.from_user.full_name
+    consent = await consents.review(int(raw_id), status, reviewer)
+    if consent is None:
+        await _already_reviewed(cb)
+        return
+
+    await cb.answer("Saqlandi")
+    platform.sync_soon()  # tasdiq yoki rad etish — platformadagi checklist yangilanadi
+    await _refresh_card(cb, consent)
 
     try:
         if status == "confirmed":

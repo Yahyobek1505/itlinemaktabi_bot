@@ -11,6 +11,9 @@ os.environ.update({
     "ADMIN_IDS": "1",
     "SIGNATURE": "📢 Ma'muriyat",
     "DATABASE_URL": f"sqlite+aiosqlite:///{_tmp}/test.db",
+    # .env dagi haqiqiy platforma manzili testlarga hech qachon tushmasin
+    "PLATFORM_URL": "",
+    "PLATFORM_KEY": "",
     "SEND_DELAY": "0",
     "ADMIN_PHONE": "+998 90 111 22 33",
     "CONSENT_CHAT_ID": "-500",
@@ -39,8 +42,9 @@ from aiogram.types import (  # noqa: E402
 )
 from openpyxl import load_workbook  # noqa: E402
 
-from bot import consents, groups  # noqa: E402
-from bot.db import init_db  # noqa: E402
+from bot import cards, consents, groups  # noqa: E402
+from bot.db import Session, init_db  # noqa: E402
+from bot.models import PlatformSync  # noqa: E402
 from bot.handlers import router  # noqa: E402
 from tests.smoke_test import (  # noqa: E402
     ADMIN,
@@ -56,6 +60,7 @@ from tests.smoke_test import (  # noqa: E402
 
 PARENT = User(id=50, is_bot=False, first_name="Ota", username="ota_ona")
 PARENT2 = User(id=51, is_bot=False, first_name="Ona")
+PARENT3 = User(id=52, is_bot=False, first_name="Boshqa")
 
 DOCX_XML = (
     '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
@@ -244,6 +249,59 @@ async def main() -> None:
     wb = load_workbook(io.BytesIO(docs[0].document.data))
     by_class = list(wb["Sinflar bo'yicha"].iter_rows(values_only=True))[1:]
     check([r[0] for r in by_class] == ["2-B", "5-A", "7-V"], "Excel: sinflar bo'yicha 3 ta farzand")
+
+    # --- Ma'lumot maktab ro'yxatiga mos emas: admin bekor qiladi → ota-ona boshidan ro'yxatdan o'tadi
+    await say(dp, bot, PARENT3, text="/start")
+    await dp.feed_update(bot, press("p:read", PARENT3))
+    for text in ("Noma'lum Odam", "+998 97 000 00 01", "Yo'q Bola", "9-A"):
+        await say(dp, bot, PARENT3, text=text)
+    await dp.feed_update(bot, press("p:next", PARENT3))
+    await dp.feed_update(bot, press("p:m:text", PARENT3))
+    await say(dp, bot, PARENT3, text="Roziman, Noma'lum Odam")
+    wrong = await consents.last_consent(52)
+    check(wrong.status == "confirmed", "uchinchi ota-ona yozma tasdiqladi")
+    kb = cards.card_kb(wrong)
+    check(any(b.callback_data == f"c:re:{wrong.id}" for row in kb.inline_keyboard for b in row),
+          "kartochkada «qayta ro'yxatdan o'tsin» tugmasi bor")
+
+    # Platforma uni o'quvchiga bog'lay olmadi → /topilmadi ro'yxatida chiqadi
+    async with Session() as s:
+        s.add(PlatformSync(consent_id=wrong.id, sent_status="confirmed", matched=0, needs_review=True))
+        await s.commit()
+    session.calls.clear()
+    await say(dp, bot, ADMIN, text="/stats")
+    check("bog'lanmagan" not in last_text(session, 1), "platforma o'chiq — /stats da qator yo'q")
+    await say(dp, bot, ADMIN, text="/topilmadi")
+    check(any("Odam" in t and "Tasdiq #" in t for t in texts_to(session, 1)), "/topilmadi kartochkani ko'rsatdi")
+
+    session.calls.clear()
+    await dp.feed_update(bot, press(f"c:re:{wrong.id}", PARENT))
+    check((await consents.last_consent(52)).status == "confirmed", "admin bo'lmagan odam bekor qila olmaydi")
+    await dp.feed_update(bot, press(f"c:re:{wrong.id}", ADMIN))
+    after = await consents.last_consent(52)
+    parent3 = await consents.get_parent(52)
+    check(after.status == "rejected" and "qayta ro'yxatdan" in (after.reviewed_by or ""), "tasdiq bekor qilindi")
+    check(parent3.step == "name" and parent3.full_name is None and parent3.phone is None
+          and not parent3.children, "ota-ona ma'lumotlari tozalandi, ro'yxatdan o'tish boshiga qaytdi")
+    sent = texts_to(session, 52)
+    check(any("mos kelmadi" in t for t in sent) and "familiyasi, ismi" in sent[-1],
+          "ota-onaga sabab aytildi va ism-familiya so'raldi")
+    check(not await consents.not_found_on_platform(), "/topilmadi ro'yxatidan chiqdi")
+    await dp.feed_update(bot, press(f"c:re:{wrong.id}", ADMIN))
+    check((await consents.get_parent(52)).step == "name", "qayta bosish hech narsani buzmaydi")
+
+    # /start — holat emas, ro'yxatdan o'tish savoli
+    session.calls.clear()
+    await say(dp, bot, PARENT3, text="/start")
+    check("familiyasi, ismi" in last_text(session, 52), "/start ism-familiyani so'raydi")
+    for text in ("Aliyeva Malika", "+998 97 000 00 01", "Aliyev Jasur", "9-A"):
+        await say(dp, bot, PARENT3, text=text)
+    await dp.feed_update(bot, press("p:next", PARENT3))
+    await dp.feed_update(bot, press("p:m:text", PARENT3))
+    await say(dp, bot, PARENT3, text="Roziman, Aliyeva Malika")
+    redo = await consents.last_consent(52)
+    check(redo.id != wrong.id and redo.status == "confirmed" and redo.children_text == "Aliyev Jasur (9-A)",
+          "qayta ro'yxatdan o'tib, yangi tasdiq berdi (eski farzand qolmadi)")
 
     # --- Admin ota-ona rejimida sinaydi va qaytadi
     await say(dp, bot, ADMIN, text="/otaona")

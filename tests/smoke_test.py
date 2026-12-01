@@ -13,6 +13,9 @@ os.environ.update({
     "ADMIN_IDS": "1, 2",
     "SIGNATURE": "📢 Ma'muriyat ({name})",
     "DATABASE_URL": f"sqlite+aiosqlite:///{_tmp}/test.db",
+    # .env dagi haqiqiy platforma manzili testlarga hech qachon tushmasin
+    "PLATFORM_URL": "",
+    "PLATFORM_KEY": "",
     "SEND_DELAY": "0",
 })
 

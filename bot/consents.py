@@ -154,6 +154,48 @@ async def review(consent_id: int, status: str, reviewer: str) -> Consent | None:
         return await session.get(Consent, consent_id)
 
 
+async def reregister(consent_id: int, reviewer: str) -> Consent | None:
+    """Ota-ona ma'lumotlari maktab ro'yxatiga mos kelmadi: tasdiq(lar) bekor qilinadi, ism, telefon
+    va farzandlar o'chiriladi, ota-ona ro'yxatdan o'tishning boshiga (ism-familiya) qaytariladi.
+    Allaqachon rad etilgan bo'lsa None qaytaradi."""
+    async with Session() as session:
+        consent = await session.get(Consent, consent_id)
+        if consent is None or consent.status == "rejected":
+            return None
+        now = utcnow()
+        active = await session.scalars(
+            select(Consent).where(Consent.parent_id == consent.parent_id, Consent.status != "rejected")
+        )
+        for c in active:
+            c.status = "rejected"
+            c.reviewed_by = f"{reviewer} · qayta ro'yxatdan o'tishga qaytarildi"
+            c.reviewed_at = now
+        for child in await session.scalars(select(Child).where(Child.parent_id == consent.parent_id)):
+            await session.delete(child)
+        parent = await session.get(Parent, consent.parent_id)
+        parent.full_name = None
+        parent.phone = None
+        parent.phone_verified = False
+        parent.pending_child = None
+        parent.step = "name"
+        await session.commit()
+        return await session.get(Consent, consent_id)
+
+
+async def not_found_on_platform() -> list[Consent]:
+    """Platformaga yuborilgan, lekin u yerda hech bir o'quvchiga bog'lanmagan tasdiqlar."""
+    from bot.models import PlatformSync
+
+    async with Session() as session:
+        rows = await session.scalars(
+            select(Consent).join(PlatformSync, PlatformSync.consent_id == Consent.id)
+            .where(Consent.status == "confirmed", PlatformSync.sent_status == "confirmed",
+                   PlatformSync.needs_review.is_(True))
+            .order_by(Consent.id)
+        )
+        return list(rows)
+
+
 async def cancel_pending(user_id: int) -> None:
     """Ota-ona telefon usulidan boshqa usulga o'tmoqchi."""
     async with Session() as session:
