@@ -10,8 +10,10 @@ Session = async_sessionmaker(engine, expire_on_commit=False)
 
 # Mavjud bazaga keyin qo'shilgan ustunlar (create_all eski jadvalni o'zgartirmaydi)
 ADDED_COLUMNS = {
-    "parents": {"phone_verified": "BOOLEAN NOT NULL DEFAULT 0"},
-    "consents": {"phone_verified": "BOOLEAN NOT NULL DEFAULT 0"},
+    "parents": {"phone_verified": "BOOLEAN NOT NULL DEFAULT 0",
+                "kids_from_platform": "BOOLEAN NOT NULL DEFAULT 0"},
+    "consents": {"phone_verified": "BOOLEAN NOT NULL DEFAULT 0",
+                 "children_confirmed": "BOOLEAN NOT NULL DEFAULT 0"},
 }
 
 

@@ -62,6 +62,7 @@ from tests.smoke_test import (  # noqa: E402
 PARENT = User(id=50, is_bot=False, first_name="Ota", username="ota_ona")
 PARENT2 = User(id=51, is_bot=False, first_name="Ona")
 PARENT3 = User(id=52, is_bot=False, first_name="Boshqa")
+PARENT4 = User(id=53, is_bot=False, first_name="Oila")
 
 DOCX_XML = (
     '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
@@ -390,6 +391,58 @@ async def main() -> None:
         platform._request, platform.enabled = real_request, real_enabled
         platform.on_not_found = None
         platform.on_cancelled = None
+
+    # --- Oila avtomatik topiladi: ota-ona ismini yozib, raqamni tugma bilan yuboradi
+    from bot import platform as plat
+    real_enabled, real_lookup = plat.enabled, plat.lookup
+    looked_up = []
+
+    async def fake_lookup(phone):
+        looked_up.append(phone)
+        return [{"id": 1, "full_name": "Rahimov Ali", "class_name": "3-A"},
+                {"id": 2, "full_name": "Rahimova Laylo", "class_name": "5-B"},
+                {"id": 3, "full_name": "Begona Bola", "class_name": "9-A"}]
+
+    plat.enabled, plat.lookup = (lambda: True), fake_lookup
+    try:
+        await say(dp, bot, PARENT4, text="/start")
+        await dp.feed_update(bot, press("p:read", PARENT4))
+        await say(dp, bot, PARENT4, text="Rahimov Jasur")
+        check("o'zim topib beraman" in last_text(session, 53), "telefon savolida avtomatik topish aytildi")
+
+        # Qo'lda yozilgan raqam bilan qidirilmaydi — tugma taklif qilinadi
+        session.calls.clear()
+        await say(dp, bot, PARENT4, text="+998 99 111 22 33")
+        sent = texts_to(session, 53)
+        check(not looked_up and any("avtomatik topishim" in t for t in sent)
+              and (await consents.get_parent(53)).step == "phone", "yozilgan raqamda tugma taklif qilindi")
+
+        session.calls.clear()
+        await say(dp, bot, PARENT4, contact=Contact(phone_number="998991112233", first_name="R", user_id=53))
+        view = last_text(session, 53)
+        check(looked_up == ["+998991112233"] and "Rahimova Laylo" in view and "Begona Bola" in view,
+              "raqam tugma bilan kelganda hamma farzandlar ko'rsatildi")
+        kb = [c for c in session.of(SendMessage) if c.chat_id == 53][-1].reply_markup
+        rm = [b.callback_data for row in kb.inline_keyboard for b in row if "Begona" in b.text]
+        check(len(rm) == 1 and rm[0].startswith("p:kids:rm:"), "har bir farzand yonida «farzandim emas» tugmasi")
+
+        session.calls.clear()
+        await dp.feed_update(bot, press(rm[0], PARENT4))
+        edited = [c.text for c in session.of(EditMessageText)]
+        check(edited and "Begona" not in edited[-1] and "Rahimov Ali" in edited[-1], "olib tashlangan farzand ro'yxatdan chiqdi")
+        await dp.feed_update(bot, press(rm[0], PARENT4))  # qayta bosish hech narsani buzmaydi
+        check(len((await consents.get_parent(53)).children) == 2, "ikki farzand qoldi")
+
+        await dp.feed_update(bot, press("p:kids:ok", PARENT4))
+        await dp.feed_update(bot, press("p:m:text", PARENT4))
+        await say(dp, bot, PARENT4, text="Roziman, Rahimov Jasur")
+        c4 = await consents.last_consent(53)
+        check(c4.status == "confirmed" and c4.children_confirmed
+              and c4.children_text == "Rahimov Ali (3-A); Rahimova Laylo (5-B)",
+              "tasdiqda faqat ota-ona tasdiqlagan farzandlar, «tasdiqlangan ro'yxat» belgisi bilan")
+        check(plat.payload(c4, "confirmed")["children_confirmed"] is True, "platformaga belgi yuboriladi")
+    finally:
+        plat.enabled, plat.lookup = real_enabled, real_lookup
 
     # --- Admin ota-ona rejimida sinaydi va qaytadi
     await say(dp, bot, ADMIN, text="/otaona")

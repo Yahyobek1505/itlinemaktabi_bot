@@ -129,6 +129,8 @@ def payload(consent: Consent, status: str) -> dict:
         "phone": (consent.phone or "")[:20],
         # Platforma farzandlarni raqam bo'yicha faqat tasdiqlangan raqamda bog'laydi
         "phone_verified": bool(consent.phone_verified),
+        # Ota-ona platforma topgan farzandlar ro'yxatini tasdiqlagan — platforma aynan shularni bog'laydi
+        "children_confirmed": bool(consent.children_confirmed),
         "telegram_id": consent.parent_id,
         # Botdagi «manual» (admin qo'lda kiritgan) — platformada telefon orqali tasdiq sifatida
         "method": consent.method if consent.method in ("text", "voice", "phone") else "phone",

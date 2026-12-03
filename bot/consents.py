@@ -95,7 +95,20 @@ async def reset_children(user_id: int) -> None:
     async with Session() as session:
         parent = await session.get(Parent, user_id)
         parent.children.clear()
+        parent.kids_from_platform = False
         await session.commit()
+
+
+async def remove_child(user_id: int, child_id: int) -> Parent:
+    """Ota-ona platforma topgan ro'yxatdan «mening farzandim emas» deb olib tashladi."""
+    async with Session() as session:
+        child = await session.get(Child, child_id)
+        if child is not None and child.parent_id == user_id:
+            await session.delete(child)
+        await session.commit()
+        parent = await session.get(Parent, user_id)
+        await session.refresh(parent, ["children"])
+        return parent
 
 
 async def last_consent(user_id: int) -> Consent | None:
@@ -116,6 +129,7 @@ async def create_consent(parent: Parent, rules_version: int, method: str, status
             parent_name=parent.full_name or "",
             phone=parent.phone or "",
             phone_verified=bool(parent.phone_verified),
+            children_confirmed=bool(parent.kids_from_platform),
             children_text=children_text(parent),
             statement=statement(parent),
             **fields,
@@ -176,6 +190,7 @@ async def reregister(consent_id: int, reviewer: str) -> Consent | None:
         parent.full_name = None
         parent.phone = None
         parent.phone_verified = False
+        parent.kids_from_platform = False
         parent.pending_child = None
         parent.step = "name"
         await session.commit()
