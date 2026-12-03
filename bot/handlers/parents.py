@@ -9,6 +9,7 @@ from html import escape
 from pathlib import Path
 
 from aiogram import Bot, F, Router
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandStart
 from aiogram.types import (
     CallbackQuery,
@@ -144,6 +145,19 @@ def _children_list(parent: Parent) -> str:
     )
 
 
+def kids_view(parent: Parent) -> tuple[str, InlineKeyboardMarkup]:
+    """Platforma topgan farzandlar: ota-ona tasdiqlaydi yoki «farzandim emas» deb birma-bir olib tashlaydi."""
+    text = (
+        "👨‍👩‍👧 Maktab ro'yxatida sizga biriktirilgan farzandlar:\n"
+        f"{_children_list(parent)}\n\n"
+        "Shular sizning farzandlaringizmi?\n"
+        "Farzandingiz bo'lmaganini «✖️» tugmasi bilan ro'yxatdan olib tashlang."
+    )
+    rows = [[(f"✖️ {c.full_name} ({c.class_name}) — farzandim emas", f"p:kids:rm:{c.id}")] for c in parent.children]
+    rows += [[("✅ Ha, hammasi to'g'ri", "p:kids:ok")], [("➕ Yana farzandim bor", "p:kids:more")]]
+    return text, _kb(*rows)
+
+
 async def method_prompt(bot: Bot, chat_id: int, parent: Parent) -> None:
     await bot.send_message(
         chat_id,
@@ -175,12 +189,13 @@ async def prompt(bot: Bot, chat_id: int, parent: Parent) -> None:
             reply_markup=ReplyKeyboardRemove(),
         )
     elif step == "phone":
-        await bot.send_message(
-            chat_id,
-            "Telefon raqamingizni yuboring — pastdagi «📱 Raqamimni yuborish» tugmasini bosing "
-            "yoki raqamni yozing (masalan: +998 90 123 45 67).",
-            reply_markup=PHONE_KB,
-        )
+        if platform.enabled():
+            text = ("Pastdagi «📱 Raqamimni yuborish» tugmasini bosing — maktab ro'yxatidan sizga "
+                    "biriktirilgan farzandlaringizni o'zim topib beraman.")
+        else:
+            text = ("Telefon raqamingizni yuboring — pastdagi «📱 Raqamimni yuborish» tugmasini bosing "
+                    "yoki raqamni yozing (masalan: +998 90 123 45 67).")
+        await bot.send_message(chat_id, text, reply_markup=PHONE_KB)
     elif step == "child_name":
         await bot.send_message(
             chat_id,
@@ -188,15 +203,8 @@ async def prompt(bot: Bot, chat_id: int, parent: Parent) -> None:
             reply_markup=ReplyKeyboardRemove(),
         )
     elif step == "kids":
-        await bot.send_message(
-            chat_id,
-            "Maktab ro'yxatida raqamingizga bog'langan farzand(lar)ingiz:\n"
-            f"{_children_list(parent)}\n\n"
-            "To'g'rimi?",
-            reply_markup=_kb([("✅ Ha, to'g'ri", "p:kids:ok")],
-                             [("➕ Yana farzandim bor", "p:kids:more")],
-                             [("✏️ Noto'g'ri, o'zim yozaman", "p:kids:no")]),
-        )
+        text, kb = kids_view(parent)
+        await bot.send_message(chat_id, text, reply_markup=kb)
     elif step == "child_class":
         await platform.classes()  # eskirgan bo'lsa platformadan yangilanadi
         kb = _classes_kb()
@@ -371,14 +379,45 @@ async def cb_kids(cb: CallbackQuery, bot: Bot) -> None:
         if parent is not None:
             await prompt(bot, cb.from_user.id, parent)
         return
-    answer = cb.data.rsplit(":", 1)[-1]
-    if answer == "ok":
+    parts = cb.data.split(":")  # p:kids:ok | p:kids:more | p:kids:no | p:kids:rm:<child_id>
+    answer = parts[2]
+    if answer == "rm" and len(parts) == 4 and parts[3].isdigit():
+        parent = await consents.remove_child(parent.user_id, int(parts[3]))
+        if parent.children:
+            text, kb = kids_view(parent)
+            try:
+                await cb.message.edit_text(text, reply_markup=kb)
+            except TelegramBadRequest:
+                await bot.send_message(cb.from_user.id, text, reply_markup=kb)
+            return
+        await consents.reset_children(parent.user_id)
+        parent = await consents.update(parent.user_id, step="child_name")
+        await bot.send_message(cb.from_user.id, "Ro'yxat bo'shadi. Farzandingiz ma'lumotlarini o'zingiz kiriting.")
+    elif answer == "ok":
         parent = await consents.update(parent.user_id, step="method")
     elif answer == "more":
         parent = await consents.update(parent.user_id, step="child_name")
-    else:
+    else:  # eski xabardagi «Noto'g'ri, o'zim yozaman»
         await consents.reset_children(parent.user_id)
         parent = await consents.update(parent.user_id, step="child_name")
+    try:
+        await cb.message.edit_reply_markup(reply_markup=None)  # eski tugmalar qayta bosilmasin
+    except TelegramBadRequest:
+        pass
+    await prompt(bot, cb.from_user.id, parent)
+
+
+@router.callback_query(F.data == "p:manual")
+async def cb_manual(cb: CallbackQuery, bot: Bot) -> None:
+    """Raqamini qo'lda yozgan ota-ona tugmani bosmay, farzandlarini o'zi kiritishni tanladi."""
+    await cb.answer()
+    parent = await consents.get_parent(cb.from_user.id)
+    if parent is None or parent.step != "phone" or not parent.phone:
+        if parent is not None:
+            await prompt(bot, cb.from_user.id, parent)
+        return
+    parent = await consents.update(parent.user_id, step="child_name")
+    await bot.send_message(cb.from_user.id, "Rahmat! ✅", reply_markup=ReplyKeyboardRemove())
     await prompt(bot, cb.from_user.id, parent)
 
 
@@ -434,12 +473,14 @@ async def on_contact(message: Message, bot: Bot) -> None:
     # qo'lda yozilgan raqam bilan boshqa oilaning farzandlari ko'rinib qolmasligi uchun.
     kids = await platform.lookup(phone) if message.contact.user_id == message.from_user.id else []
     if kids:
-        parent = await consents.set_children(
-            parent.user_id, [(k["full_name"], k["class_name"]) for k in kids], step="kids")
-        await consents.update(parent.user_id, phone=phone, phone_verified=True)
+        await consents.set_children(parent.user_id, [(k["full_name"], k["class_name"]) for k in kids], step="kids")
+        parent = await consents.update(parent.user_id, phone=phone, phone_verified=True, kids_from_platform=True)
     else:
         parent = await consents.update(parent.user_id, phone=phone, step="child_name",
                                        phone_verified=message.contact.user_id == message.from_user.id)
+        if platform.enabled():
+            await message.answer("Raqamingizga biriktirilgan farzand maktab ro'yxatida topilmadi. "
+                                 "Farzandingiz ma'lumotlarini o'zingiz kiriting.")
     await prompt(bot, message.chat.id, parent)
 
 
@@ -495,6 +536,17 @@ async def on_text(message: Message, bot: Bot) -> None:
         phone = normalize_phone(text)
         if phone is None:
             await message.answer("Raqam noto'g'ri. Masalan: +998 90 123 45 67", reply_markup=PHONE_KB)
+            return
+        if platform.enabled():
+            # Yozilgan raqamga ishonib farzand qidirilmaydi — tugma orqali yuborishni taklif qilamiz
+            await consents.update(uid, phone=phone, phone_verified=False)
+            await message.answer(
+                "Farzandlaringizni maktab ro'yxatidan avtomatik topishim uchun raqamni pastdagi "
+                "«📱 Raqamimni yuborish» tugmasi bilan yuboring.",
+                reply_markup=PHONE_KB,
+            )
+            await message.answer("Yoki farzandlaringizni o'zingiz kiriting:",
+                                 reply_markup=_kb([("✍️ Farzandlarimni o'zim yozaman", "p:manual")]))
             return
         parent = await consents.update(uid, phone=phone, step="child_name", phone_verified=False)
         await message.answer("Rahmat! ✅", reply_markup=ReplyKeyboardRemove())

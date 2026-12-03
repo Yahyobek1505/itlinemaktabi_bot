@@ -95,6 +95,8 @@ class Parent(Base):
     phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     # Raqam Telegram «Kontaktni ulashish» orqali kelgan (o'zining raqami ekani tasdiqlangan)
     phone_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    # Farzandlar platformadan (raqam bo'yicha) topilgan va ota-ona ro'yxatni ko'rib chiqyapti
+    kids_from_platform: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     username: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # read | name | phone | child_name | child_class | more | method | text | voice | phone_wait | done
     step: Mapped[str] = mapped_column(String(20), default="read")
@@ -138,6 +140,8 @@ class Consent(Base):
     parent_name: Mapped[str] = mapped_column(String(255), default="")
     phone: Mapped[str] = mapped_column(String(32), default="")
     phone_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    # Farzandlar ro'yxatini ota-ona platforma topganidan tasdiqlagan (olib tashlaganlari bog'lanmaydi)
+    children_confirmed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     children_text: Mapped[str] = mapped_column(Text, default="")
     statement: Mapped[str] = mapped_column(Text, default="")
     text_value: Mapped[str | None] = mapped_column(Text, nullable=True)

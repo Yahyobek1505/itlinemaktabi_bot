@@ -45,8 +45,10 @@ Har bir tasdiq kartochka bo'lib adminlarga (yoki `CONSENT_CHAT_ID` guruhiga) tus
 
 **ITLINE platformasi bilan ulanish** (`PLATFORM_URL`, `PLATFORM_KEY`):
 
-- ota-ona raqamini «📱 Raqamimni yuborish» bilan ulashsa, bot platformadan uning farzandlarini topib
-  «To'g'rimi?» deb so'raydi — ism va sinfni qo'lda yozmaydi;
+- ota-ona ism-familiyasini yozib, raqamini «📱 Raqamimni yuborish» bilan ulashsa, bot platformadan unga
+  biriktirilgan **hamma** farzandlarni topib ko'rsatadi (har farzandga ota-ona alohida yozuv bilan kiritilgan
+  bo'lsa ham, familiya-ism bo'yicha bir oila deb topiladi). Ota-ona «✖️ farzandim emas» bilan keraksizini
+  olib tashlab, ro'yxatni tasdiqlaydi — ism va sinfni qo'lda yozmaydi. Qo'lda yozilgan raqam bilan qidirilmaydi;
 - sinf tugmalari platformadagi sinflardan olinadi;
 - har bir tasdiq platformaning **Hisobotlar → Qoidalar tasdig'i** checklistiga darhol tushadi
   (bitta ota-ona — uning hamma farzandlari belgilanadi), yuborilmay qolsa har daqiqada qayta yuboriladi; platformada «Bekor qilish» bosilsa, bot bir daqiqa ichida ota-onaga xabar beradi va uni qaytadan ro'yxatdan o'tkazadi;
