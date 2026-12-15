@@ -5,6 +5,7 @@
 """
 import asyncio
 import logging
+import os
 from datetime import datetime, timedelta, timezone
 from html import escape
 
@@ -19,7 +20,56 @@ from bot.models import Consent
 
 log = logging.getLogger(__name__)
 
-RETRY_EVERY = 60  # platformada bekor qilingan tasdiq ota-onaga 1 daqiqada yetib boradi
+RETRY_EVERY = 60  # eski qiymat; endi platforma faqat ish vaqtida, POLL_EVERY_MIN daqiqada bir so'raladi
+
+# Platformani davriy so'rash oynasi (Toshkent vaqti). Oynadan tashqarida bot platformaga o'zi murojaat qilmaydi —
+# platforma bazasi (Neon, bepul tarif) 5 daqiqa so'rovsiz qolsa uxlaydi va oylik vaqt tejaladi.
+# Yangi tasdiq baribir darhol yuboriladi (platform.sync_soon), kechqurungi hisobot ham o'z vaqtida.
+POLL_HOURS = os.getenv("PLATFORM_POLL_HOURS", "07:00-20:00")
+POLL_DAYS = os.getenv("PLATFORM_POLL_DAYS", "1-6")  # 1 — dushanba, 7 — yakshanba
+POLL_EVERY_MIN = max(1, int(os.getenv("PLATFORM_POLL_EVERY_MIN", "10") or 1))
+
+
+def _parse_window() -> tuple[tuple[int, int], tuple[int, int], set[int]] | None:
+    try:
+        a, b = POLL_HOURS.split("-")
+        start = tuple(int(x) for x in a.strip().split(":"))
+        end = tuple(int(x) for x in b.strip().split(":"))
+        days: set[int] = set()
+        for part in POLL_DAYS.replace(" ", "").split(","):
+            if "-" in part:
+                x, y = part.split("-")
+                days.update(range(int(x), int(y) + 1))
+            elif part:
+                days.add(int(part))
+        return start, end, days
+    except ValueError:
+        return None
+
+
+def poll_open(now: datetime) -> bool:
+    """Hozir platformani davriy so'rash vaqtimi (ish kuni va ish soati)."""
+    window = _parse_window()
+    if window is None:
+        return True  # noto'g'ri sozlama — avvalgidek har doim
+    start, end, days = window
+    now = now.astimezone(TASHKENT)
+    return now.isoweekday() in days and start <= (now.hour, now.minute) < end
+
+
+def next_poll_at(now: datetime) -> datetime:
+    """Keyingi so'rov: soat bo'yicha N daqiqalik belgida (+30 soniya), oyna ochiq bo'lgan birinchi daqiqada.
+    Belgilar platformadagi HR cron bilan bir vaqtga to'g'ri keladi — baza bir uyg'onishda ikkalasiga xizmat qiladi."""
+    now = now.astimezone(TASHKENT)
+    t = now.replace(second=30, microsecond=0)
+    t += timedelta(minutes=POLL_EVERY_MIN - (t.minute % POLL_EVERY_MIN))
+    if t <= now:
+        t += timedelta(minutes=POLL_EVERY_MIN)
+    for _ in range(8 * 24 * 60 // POLL_EVERY_MIN + 1):  # ko'pi bilan bir hafta oldinga
+        if poll_open(t):
+            return t
+        t += timedelta(minutes=POLL_EVERY_MIN)
+    return now + timedelta(hours=1)
 
 
 def _report_time() -> tuple[int, int] | None:
@@ -108,16 +158,18 @@ async def run(bot: Bot) -> None:
     """Bot ishlab turgan vaqt davomida aylanadi."""
     await platform.refresh_classes()
     next_report = next_report_at(datetime.now(TASHKENT))
+    next_poll = datetime.now(TASHKENT)  # ishga tushganda bir marta darhol
     while True:
-        try:
-            await platform.sync()
-        except Exception:
-            log.exception("Platformaga qayta yuborishda xato")
+        now = datetime.now(TASHKENT)
+        if now >= next_poll:
+            try:
+                await platform.sync()
+            except Exception:
+                log.exception("Platformaga qayta yuborishda xato")
+            next_poll = next_poll_at(datetime.now(TASHKENT))
         now = datetime.now(TASHKENT)
         if next_report and now >= next_report:
             await send_report(bot)
             next_report = next_report_at(datetime.now(TASHKENT))
-        wait = RETRY_EVERY
-        if next_report:
-            wait = min(wait, max(1, (next_report - now).total_seconds()))
-        await asyncio.sleep(wait)
+        wake = min(x for x in (next_poll, next_report) if x)
+        await asyncio.sleep(max(1, min(3600, (wake - now).total_seconds())))
