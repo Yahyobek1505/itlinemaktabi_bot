@@ -25,6 +25,7 @@ from sqlalchemy import delete
 from bot import cards, consents, platform
 from bot import rules as rules_mod
 from bot.config import is_admin, parent_test_mode, settings
+from bot.state import save_test_mode
 from bot.db import Session
 from bot.filters import ParentMode
 from bot.models import Child, Consent, Parent
@@ -281,6 +282,7 @@ async def cmd_admin(message: Message) -> None:
     uid = message.from_user.id
     if uid in parent_test_mode:
         parent_test_mode.discard(uid)
+        await save_test_mode()
         await message.answer("🛠 Admin rejimiga qaytdingiz.", reply_markup=ReplyKeyboardRemove())
 
 
@@ -501,15 +503,18 @@ async def on_voice(message: Message, bot: Bot) -> None:
         parent, rules.version if rules else 0, "voice", "confirmed",
         voice_file_id=voice.file_id, voice_duration=voice.duration,
     )
-    # Dalil sifatida serverga ham saqlaymiz (Telegram'dagi nusxaga bog'liq bo'lmaslik uchun)
-    try:
-        folder = Path(settings.voice_dir)
-        folder.mkdir(parents=True, exist_ok=True)
-        path = folder / f"tasdiq-{consent.id}-{parent.user_id}.ogg"
-        await bot.download(voice, destination=path)
-        await consents.set_voice_path(consent.id, str(path))
-    except Exception:
-        log.exception("Ovozli xabarni saqlab bo'lmadi (tasdiq #%s)", consent.id)
+    # Dalil sifatida serverga ham saqlaymiz (Telegram'dagi nusxaga bog'liq bo'lmaslik uchun).
+    # Serverless (Vercel) rejimida doimiy disk yo'q: ovoz Telegram'da file_id bo'yicha saqlanadi
+    # va tasdiq kartochkasi bilan adminlarga ham yuboriladi.
+    if not settings.serverless:
+        try:
+            folder = Path(settings.voice_dir)
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / f"tasdiq-{consent.id}-{parent.user_id}.ogg"
+            await bot.download(voice, destination=path)
+            await consents.set_voice_path(consent.id, str(path))
+        except Exception:
+            log.exception("Ovozli xabarni saqlab bo'lmadi (tasdiq #%s)", consent.id)
     await _confirmed(message, bot, consent)
 
 

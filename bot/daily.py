@@ -173,3 +173,48 @@ async def run(bot: Bot) -> None:
             next_report = next_report_at(datetime.now(TASHKENT))
         wake = min(x for x in (next_poll, next_report) if x)
         await asyncio.sleep(max(1, min(3600, (wake - now).total_seconds())))
+
+
+# --- Serverless (Vercel) rejimi: doimiy aylanuvchi `run()` yo'q, o'rniga cron va webhook so'rovlari
+
+LAST_POLL_KEY = "platform_last_poll"
+LAST_REPORT_KEY = "daily_report_last_date"
+
+
+async def poll_if_due(force: bool = False) -> bool:
+    """Platformani so'rash vaqti kelgan bo'lsa (ish vaqti, oxirgisidan POLL_EVERY_MIN o'tgan) — so'raydi.
+    Webhook har yangilanishdan keyin va tashqi cron chaqiradi; baza uxlab yotgan bo'lsa ortiqcha uyg'otmaydi."""
+    from bot.state import kv_get, kv_set
+
+    if not platform.enabled():
+        return False
+    now = datetime.now(TASHKENT)
+    if not force and not poll_open(now):
+        return False
+    last = await kv_get(LAST_POLL_KEY)
+    if not force and last:
+        try:
+            if now - datetime.fromisoformat(last) < timedelta(minutes=POLL_EVERY_MIN):
+                return False
+        except ValueError:
+            pass
+    await kv_set(LAST_POLL_KEY, now.isoformat())
+    try:
+        await platform.sync()
+    except Exception:
+        log.exception("Platformaga qayta yuborishda xato")
+    return True
+
+
+async def report_if_due(bot: Bot) -> bool:
+    """Kunlik hisobot (cron chaqiradi). Bir kunda bir marta: cron takrorlansa ham ikki marta ketmaydi."""
+    from bot.state import kv_get, kv_set
+
+    if _report_time() is None:
+        return False
+    today = datetime.now(TASHKENT).date().isoformat()
+    if await kv_get(LAST_REPORT_KEY) == today:
+        return False
+    await kv_set(LAST_REPORT_KEY, today)
+    await send_report(bot)
+    return True

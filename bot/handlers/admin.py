@@ -9,13 +9,14 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from bot import groups
 from bot.broadcast import broadcast
+from bot.config import settings
 from bot.db import Session
 from bot.filters import AdminMode
-from bot.models import Broadcast
+from bot.models import AlbumPart, Broadcast, utcnow
 from bot.payload import PayloadError, build_album, build_single, send_payload
 
 TASHKENT = timezone(timedelta(hours=5))
@@ -153,8 +154,41 @@ async def _prepare(message: Message, state: FSMContext, bot: Bot, payload: dict)
     )
 
 
+async def _album_parts_from_db(message: Message) -> list[Message] | None:
+    """Serverless: har albom qismi alohida so'rov. Qismlar bazaga yoziladi; kutishdan keyin eng oxirgi
+    qismni olgan so'rov albomni yig'adi, qolganlari jim chiqadi."""
+    key = message.media_group_id
+    async with Session() as session:
+        session.add(AlbumPart(media_group_id=key, message_id=message.message_id,
+                              message_json=message.model_dump_json(exclude_none=True)))
+        await session.commit()
+    await asyncio.sleep(ALBUM_WAIT)
+    async with Session() as session:
+        rows = list(await session.scalars(
+            select(AlbumPart).where(AlbumPart.media_group_id == key).order_by(AlbumPart.message_id)
+        ))
+        if not rows or rows[-1].message_id != message.message_id:
+            return None
+        await session.execute(delete(AlbumPart).where(AlbumPart.media_group_id == key))
+        # Yig'ilmay qolgan eski qismlarni ham tozalaymiz
+        await session.execute(delete(AlbumPart).where(AlbumPart.created_at < utcnow() - timedelta(hours=1)))
+        await session.commit()
+    return [Message.model_validate_json(r.message_json) for r in rows]
+
+
 @router.message(F.media_group_id)
 async def on_album_part(message: Message, state: FSMContext, bot: Bot) -> None:
+    if settings.serverless:
+        parts = await _album_parts_from_db(message)
+        if parts is None:
+            return
+        try:
+            payload = build_album(parts, _admin_name(message))
+        except PayloadError as e:
+            await message.answer(str(e))
+            return
+        await _prepare(message, state, bot, payload)
+        return
     key = message.media_group_id
     if key in _albums:
         _albums[key].append(message)

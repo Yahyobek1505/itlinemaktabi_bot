@@ -45,6 +45,33 @@ class Settings:
     platform_key: str = ""
     # Har kuni adminlarga qisqa hisobot yuboriladigan vaqt (Toshkent, "HH:MM"); bo'sh — yuborilmaydi
     daily_report_at: str = "20:00"
+    # Serverless (Vercel): webhook orqali ishlaydi, xotira so'rovlar orasida saqlanmaydi
+    serverless: bool = False
+    # Telegram webhook so'rovlarini tekshirish uchun maxfiy satr (X-Telegram-Bot-Api-Secret-Token)
+    webhook_secret: str = ""
+    # Cron va /api/setup so'rovlari uchun kalit (Authorization: Bearer <CRON_SECRET>)
+    cron_secret: str = ""
+
+
+def _db_url(raw: str) -> str:
+    """Neon/Postgres manzilini SQLAlchemy asyncpg ko'rinishiga keltiradi.
+
+    Neon `postgresql://...?sslmode=require&channel_binding=require` beradi; asyncpg `ssl=require` ni tushunadi.
+    """
+    if not raw:
+        return "sqlite+aiosqlite:///./itline.db"
+    for prefix in ("postgres://", "postgresql://"):
+        if raw.startswith(prefix):
+            from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+            parts = urlsplit("postgresql+asyncpg://" + raw[len(prefix):])
+            query = dict(parse_qsl(parts.query))
+            ssl = query.pop("sslmode", None)
+            query.pop("channel_binding", None)
+            if ssl and ssl != "disable":
+                query["ssl"] = "require"
+            return urlunsplit(parts._replace(query=urlencode(query)))
+    return raw
 
 
 def load_settings() -> Settings:
@@ -52,7 +79,7 @@ def load_settings() -> Settings:
         bot_token=_required("BOT_TOKEN"),
         admin_ids=_id_list(_required("ADMIN_IDS")),
         signature=os.getenv("SIGNATURE", "📢 IT Line Maktabi ma'muriyati").strip(),
-        database_url=os.getenv("DATABASE_URL", "").strip() or "sqlite+aiosqlite:///./itline.db",
+        database_url=_db_url(os.getenv("DATABASE_URL", "").strip()),
         send_delay=float(os.getenv("SEND_DELAY", "").strip() or 0.1),
         admin_phone=os.getenv("ADMIN_PHONE", "").strip(),
         consent_chat_id=int(os.getenv("CONSENT_CHAT_ID", "").strip() or 0),
@@ -63,6 +90,9 @@ def load_settings() -> Settings:
         platform_url=os.getenv("PLATFORM_URL", "").strip().rstrip("/"),
         platform_key=os.getenv("PLATFORM_KEY", "").strip(),
         daily_report_at=os.getenv("DAILY_REPORT_AT", "20:00").strip(),
+        serverless=bool(os.getenv("VERCEL")) or os.getenv("SERVERLESS", "").strip() == "1",
+        webhook_secret=os.getenv("WEBHOOK_SECRET", "").strip(),
+        cron_secret=os.getenv("CRON_SECRET", "").strip(),
     )
 
 

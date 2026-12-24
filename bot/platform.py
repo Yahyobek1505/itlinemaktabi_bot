@@ -270,10 +270,31 @@ async def sync() -> int:
         return sent
 
 
+_sync_requested = False
+
+
 def sync_soon() -> None:
-    """Tasdiqdan keyin darhol (fon rejimida) yuborish — ota-ona javobini kutdirmaydi."""
-    if enabled():
-        asyncio.get_running_loop().create_task(_safe_sync())
+    """Tasdiqdan keyin darhol (fon rejimida) yuborish — ota-ona javobini kutdirmaydi.
+
+    Serverless (Vercel) rejimida fon vazifasi javob qaytgach to'xtatib qo'yilishi mumkin, shuning uchun
+    so'rov faqat belgilanadi va webhook javobidan oldin `run_requested_sync()` bilan bajariladi."""
+    global _sync_requested
+    if not enabled():
+        return
+    if settings.serverless:
+        _sync_requested = True
+        return
+    asyncio.get_running_loop().create_task(_safe_sync())
+
+
+async def run_requested_sync() -> bool:
+    """Serverless: shu so'rov davomida sync_soon() chaqirilgan bo'lsa — hozir yuboradi."""
+    global _sync_requested
+    if not _sync_requested:
+        return False
+    _sync_requested = False
+    await _safe_sync()
+    return True
 
 
 async def _safe_sync() -> None:

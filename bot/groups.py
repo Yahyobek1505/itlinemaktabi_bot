@@ -4,6 +4,7 @@ Telegram "bot qaysi guruhlarda bor" degan ro'yxatni bermaydi, shuning uchun bot
 qo'shilgan / admin qilingan / chiqarilgan paytdagi o'zgarishlarni o'zi bazaga yozib boradi.
 """
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from bot.config import settings
@@ -17,7 +18,8 @@ async def upsert(chat_id: int, title: str, is_admin: bool) -> Group:
     # xatosiga uchrardi. Shuning uchun bitta atomar INSERT ... ON CONFLICT.
     now = utcnow()
     values = {"title": title or "", "is_admin": is_admin, "active": True, "updated_at": now}
-    stmt = sqlite_insert(Group).values(chat_id=chat_id, created_at=now, **values)
+    insert = pg_insert if settings.database_url.startswith("postgresql") else sqlite_insert
+    stmt = insert(Group).values(chat_id=chat_id, created_at=now, **values)
     stmt = stmt.on_conflict_do_update(index_elements=[Group.chat_id], set_=values)
     async with Session() as session:
         await session.execute(stmt)

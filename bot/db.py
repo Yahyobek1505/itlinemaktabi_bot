@@ -1,19 +1,26 @@
 from sqlalchemy import inspect, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from bot.config import settings
 from bot.models import Base
 
-engine = create_async_engine(settings.database_url)
+_engine_kwargs: dict = {}
+if settings.database_url.startswith("postgresql+asyncpg"):
+    # Serverless: har so'rov o'z ulanishini ochib-yopadi (Neon uxlab qolsa ham eski ulanish qolmaydi).
+    # statement_cache_size=0 — Neon'ning pooler (PgBouncer) manzili bilan ham ishlashi uchun.
+    _engine_kwargs = {"poolclass": NullPool, "connect_args": {"statement_cache_size": 0}}
+
+engine = create_async_engine(settings.database_url, **_engine_kwargs)
 Session = async_sessionmaker(engine, expire_on_commit=False)
 
 
 # Mavjud bazaga keyin qo'shilgan ustunlar (create_all eski jadvalni o'zgartirmaydi)
 ADDED_COLUMNS = {
-    "parents": {"phone_verified": "BOOLEAN NOT NULL DEFAULT 0",
-                "kids_from_platform": "BOOLEAN NOT NULL DEFAULT 0"},
-    "consents": {"phone_verified": "BOOLEAN NOT NULL DEFAULT 0",
-                 "children_confirmed": "BOOLEAN NOT NULL DEFAULT 0"},
+    "parents": {"phone_verified": "BOOLEAN NOT NULL DEFAULT FALSE",
+                "kids_from_platform": "BOOLEAN NOT NULL DEFAULT FALSE"},
+    "consents": {"phone_verified": "BOOLEAN NOT NULL DEFAULT FALSE",
+                 "children_confirmed": "BOOLEAN NOT NULL DEFAULT FALSE"},
 }
 
 

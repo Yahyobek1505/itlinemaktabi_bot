@@ -71,6 +71,34 @@ turgan bo'lsa, lokal nusxa xato beradi (`Conflict: terminated by other getUpdate
 Tekshiruv (Telegram'siz): `python -m tests.smoke_test` va `python -m tests.parents_test`.
 Platforma bilan birga: `python -m tests.platform_test` (fayl boshida qanday ishga tushirish yozilgan).
 
+## Vercel + Neon (serverless, bepul)
+
+Bot Vercel'da **webhook** rejimida ishlaydi: doimiy ishlab turadigan server yo'q, Telegram har xabarni
+`/api/webhook` ga yuboradi. Ma'lumotlar **Neon** (Postgres) bazasida. Kod: `bot/webhook.py`, `api/index.py`, `vercel.json`.
+
+1. **Neon**: loyiha yarating (region — Frankfurt, `aws-eu-central-1`), ulanish manzilini (`postgresql://...?sslmode=require`) oling.
+2. **Vercel**: shu repozitoriyani import qiling (Framework: Other). Environment Variables:
+   `BOT_TOKEN`, `ADMIN_IDS`, `DATABASE_URL` (Neon), `WEBHOOK_SECRET`, `CRON_SECRET`, qolganlari — `.env.example` dagidek
+   (`SIGNATURE`, `ADMIN_PHONE`, `CONSENT_CHAT_ID`, `CLASSES`, `PLATFORM_URL`, `PLATFORM_KEY`, `DAILY_REPORT_AT`).
+3. Deploydan keyin **bir marta** webhook'ni o'rnating:
+   ```
+   curl -H "Authorization: Bearer $CRON_SECRET" https://<loyiha>.vercel.app/api/setup
+   ```
+   Javobda `"ok": true` va webhook manzili chiqadi. Shu paytdan VPS'dagi eski bot (polling) ishlamaydi — uni to'xtating.
+4. Eski ma'lumotlar (guruhlar, tasdiqlar): VPS'dagi `itline.db` ni ko'chiring —
+   `SOURCE_DB=itline.db DATABASE_URL='<Neon manzili>' python -m deploy.migrate_to_postgres`.
+   Ko'chirilmasa, guruhlarda `/register` qayta yoziladi.
+
+**Davriy ishlar.** Kunlik hisobot — Vercel Cron (`/api/cron/report`, har kuni 15:00 UTC = 20:00 Toshkent; bepul
+tarifda soat ichida istalgan daqiqada keladi). Platformaga yuborilmay qolgan tasdiqlar va platformada bekor qilingan
+tasdiqlar ish vaqtida har yangi xabarda tekshiriladi (10 daqiqada bir martadan ko'p emas). Aniqroq bo'lishi uchun tashqi
+taymer (masalan cron-job.org) `/api/cron/sync` ni har 10 daqiqada `Authorization: Bearer <CRON_SECRET>` bilan chaqirishi mumkin.
+
+**Farqlar.** Ovozli tasdiqlar diskka yozilmaydi — Telegram'da `file_id` bo'yicha saqlanadi va kartochka bilan
+adminlarga yuboriladi. E'lon tasdig'i, albom qismlari va `/otaona` rejimi bazada saqlanadi.
+
+Tekshiruv: `python -m tests.serverless_test` (`DATABASE_URL` bilan Postgres'da ham ishlaydi).
+
 ## Serverga joylash
 
 1. Serverda: `git clone` → `/home/deploy/itlinemaktabi_bot`, u yerda `.env` yarating.

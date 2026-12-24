@@ -16,6 +16,7 @@ from aiogram.types import (
 from bot import cards, daily, platform
 from bot.config import settings
 from bot.db import init_db
+from bot.state import load_test_mode
 from bot.handlers import router
 
 logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -67,6 +68,7 @@ async def main() -> None:
     dp.include_router(router)
 
     await init_db()
+    await load_test_mode()
     try:
         await _set_commands(bot)
     except Exception:

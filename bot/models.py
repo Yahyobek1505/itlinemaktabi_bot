@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text, false
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -94,9 +94,9 @@ class Parent(Base):
     full_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     # Raqam Telegram «Kontaktni ulashish» orqali kelgan (o'zining raqami ekani tasdiqlangan)
-    phone_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    phone_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Farzandlar platformadan (raqam bo'yicha) topilgan va ota-ona ro'yxatni ko'rib chiqyapti
-    kids_from_platform: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    kids_from_platform: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     username: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # read | name | phone | child_name | child_class | more | method | text | voice | phone_wait | done
     step: Mapped[str] = mapped_column(String(20), default="read")
@@ -139,9 +139,9 @@ class Consent(Base):
     # Tasdiq paytidagi holat (keyin o'zgarsa ham dalil o'zgarmasin)
     parent_name: Mapped[str] = mapped_column(String(255), default="")
     phone: Mapped[str] = mapped_column(String(32), default="")
-    phone_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    phone_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Farzandlar ro'yxatini ota-ona platforma topganidan tasdiqlagan (olib tashlaganlari bog'lanmaydi)
-    children_confirmed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    children_confirmed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     children_text: Mapped[str] = mapped_column(Text, default="")
     statement: Mapped[str] = mapped_column(Text, default="")
     text_value: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -161,9 +161,45 @@ class PlatformSync(Base):
 
     __tablename__ = "platform_sync"
 
-    consent_id: Mapped[int] = mapped_column(ForeignKey("consents.id"), primary_key=True)
+    # Tashqi kalit (FOREIGN KEY) ataylab yo'q: tasdiq o'chirilsa ham bu yozuv qoladi, shu bo'yicha platformaga
+    # «bekor qilindi» yuboriladi va keyin tozalanadi (platform._cleanup_orphans). Postgres FK bunga yo'l qo'ymasdi.
+    consent_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     # confirmed | revoked
     sent_status: Mapped[str] = mapped_column(String(10))
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     matched: Mapped[int] = mapped_column(Integer, default=0)
     needs_review: Mapped[bool] = mapped_column(default=False)
+
+
+# --- Serverless (Vercel) rejimi uchun: bot har so'rovda yangidan ishga tushadi, xotira saqlanmaydi
+
+
+class KeyValue(Base):
+    """Kichik sozlama va holatlar (masalan, ota-ona rejimidagi adminlar, oxirgi platforma so'rovi vaqti)."""
+
+    __tablename__ = "kv"
+
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, default="")
+
+
+class FsmRecord(Base):
+    """aiogram FSM holati (e'lonni tasdiqlash, /setrules) — bazada, so'rovlar orasida yo'qolmasligi uchun."""
+
+    __tablename__ = "fsm_state"
+
+    key: Mapped[str] = mapped_column(String(255), primary_key=True)
+    state: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    data: Mapped[str] = mapped_column(Text, default="{}")
+
+
+class AlbumPart(Base):
+    """Albom qismlari alohida so'rov bo'lib keladi — bazada yig'iladi."""
+
+    __tablename__ = "album_parts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    media_group_id: Mapped[str] = mapped_column(String(64), index=True)
+    message_id: Mapped[int] = mapped_column(BigInteger)
+    message_json: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

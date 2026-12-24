@@ -17,6 +17,7 @@ from bot import cards, consents, platform
 from bot import rules as rules_mod
 from bot.cards import METHODS, STATUSES, card_kb, card_text, fmt_time
 from bot.config import parent_test_mode
+from bot.state import save_test_mode
 from bot.filters import AdminMode, IsAdmin
 from bot.handlers.parents import prompt
 
@@ -96,6 +97,7 @@ async def on_rules_wrong(message: Message, state: FSMContext) -> None:
 async def cmd_parent_mode(message: Message, state: FSMContext) -> None:
     await state.clear()
     parent_test_mode.add(message.from_user.id)
+    await save_test_mode()
     await message.answer(
         "👨‍👩‍👧 Ota-ona rejimi yoqildi — bot sizga ota-onaga qanday ko'rinsa, shunday ishlaydi.\n"
         "Boshlash: /start\n"
