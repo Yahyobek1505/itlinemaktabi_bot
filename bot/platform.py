@@ -97,6 +97,25 @@ def cached_classes() -> tuple[str, ...]:
     return _classes or settings.classes
 
 
+# ------------------------------------------------------------------ davomat xabarlariga ulanish (QR-kod)
+
+async def invite(code: str, telegram_id: int) -> dict:
+    """QR-kod: {ok, student, known} yoki {ok: False, message}. Xato bo'lsa — PlatformError."""
+    if not enabled():
+        raise PlatformError("platforma ulanmagan")
+    return await _request("GET", "parents/invite/", params={"code": code, "telegram_id": str(telegram_id)})
+
+
+async def connect(data: dict) -> dict:
+    return await _request("POST", "parents/connect/", json=data)
+
+
+async def disconnect(telegram_id: int) -> int:
+    if not enabled():
+        return 0
+    return (await _request("POST", "parents/disconnect/", json={"telegram_id": telegram_id}))["count"]
+
+
 # ------------------------------------------------------------------ tasdiqlarni yuborish
 
 _CHILD_RE = re.compile(r"^(.*?)\s*\(([^()]*)\)$")

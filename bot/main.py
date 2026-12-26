@@ -27,7 +27,8 @@ log.setLevel(logging.INFO)
 async def _set_commands(bot: Bot) -> None:
     # Ota-onalar menyuda faqat /start ni ko'radi
     await bot.set_my_commands(
-        [BotCommand(command="start", description="Boshlash")],
+        [BotCommand(command="start", description="Boshlash"),
+         BotCommand(command="stop", description="Davomat xabarlarini o'chirish")],
         scope=BotCommandScopeAllPrivateChats(),
     )
     # Admin buyruqlari faqat adminlarning o'z chatida ko'rinadi

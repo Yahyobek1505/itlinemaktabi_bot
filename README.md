@@ -57,6 +57,12 @@ Har bir tasdiq kartochka bo'lib adminlarga (yoki `CONSENT_CHAT_ID` guruhiga) tus
 Batafsil: platforma repozitoriyasidagi `docs/BOT-INTEGRATSIYA.md`.
 Platforma ulanmagan bo'lsa bot mustaqil ishlaydi (farzandlar qo'lda kiritiladi, sinflar `CLASSES` dan).
 
+## Davomat xabarlariga ulanish (QR-kod)
+
+Maktab har o'quvchi uchun QR-kod chop etadi (platforma: «Qabulxona → Ota-onalar»). Ota-ona uni skanerlaydi, kim ekanini
+tanlaydi, ism-familiyasini yozadi va raqamini yuboradi. Farzand kelmasa yoki kechiksa, xabarni platformaning o'zi shu bot
+nomidan yuboradi. `/stop` — xabarlarni o'chirish. Bot tokeni almashtirilsa, platformada ham yangilash kerak.
+
 ## Lokal ishga tushirish
 
 ```
@@ -68,7 +74,8 @@ python -m bot.main
 Diqqat: bitta token bilan bir vaqtda faqat bitta joyda ishlatish mumkin. Bot serverda ishlab
 turgan bo'lsa, lokal nusxa xato beradi (`Conflict: terminated by other getUpdates request`).
 
-Tekshiruv (Telegram'siz): `python -m tests.smoke_test` va `python -m tests.parents_test`.
+Tekshiruv (Telegram'siz): `python -m tests.smoke_test`, `python -m tests.parents_test` va
+`python -m tests.links_test`.
 Platforma bilan birga: `python -m tests.platform_test` (fayl boshida qanday ishga tushirish yozilgan).
 
 ## Vercel + Neon (serverless, bepul)
