@@ -61,7 +61,8 @@ Platforma ulanmagan bo'lsa bot mustaqil ishlaydi (farzandlar qo'lda kiritiladi, 
 
 Maktab har o'quvchi uchun QR-kod chop etadi (platforma: «Qabulxona → Ota-onalar»). Ota-ona uni skanerlaydi, kim ekanini
 tanlaydi, ism-familiyasini yozadi va raqamini yuboradi. Farzand kelmasa yoki kechiksa, xabarni platformaning o'zi shu bot
-nomidan yuboradi. `/stop` — xabarlarni o'chirish. Bot tokeni almashtirilsa, platformada ham yangilash kerak.
+nomidan yuboradi. `/baholar` (yoki «📊 Baholar») — farzandning haftalik va chorak baholari, davomati; matnni platforma
+tayyorlaydi. `/stop` — farzanddan uzilish. Bot tokeni almashtirilsa, platformada ham yangilash kerak.
 
 ## Lokal ishga tushirish
 
@@ -75,7 +76,7 @@ Diqqat: bitta token bilan bir vaqtda faqat bitta joyda ishlatish mumkin. Bot ser
 turgan bo'lsa, lokal nusxa xato beradi (`Conflict: terminated by other getUpdates request`).
 
 Tekshiruv (Telegram'siz): `python -m tests.smoke_test`, `python -m tests.parents_test` va
-`python -m tests.links_test`.
+`python -m tests.links_test`, `python -m tests.grades_test`.
 Platforma bilan birga: `python -m tests.platform_test` (fayl boshida qanday ishga tushirish yozilgan).
 
 ## Vercel + Neon (serverless, bepul)

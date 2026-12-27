@@ -17,6 +17,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from bot import consents, platform
 from bot.handlers.parents import PHONE_KB, normalize_phone, valid_name
+from bot.keyboards import GRADES_BUTTON, PARENT_MENU
 
 log = logging.getLogger(__name__)
 
@@ -40,7 +41,7 @@ def _relation_kb() -> InlineKeyboardMarkup:
 
 
 def _is_command(message: Message) -> bool:
-    return bool(message.text and message.text.startswith("/"))
+    return bool(message.text and (message.text.startswith("/") or message.text == GRADES_BUTTON))
 
 
 def _not_command(message: Message) -> bool:
@@ -87,8 +88,9 @@ async def cmd_stop(message: Message) -> None:
         await message.answer("Hozir bajarib bo'lmadi. Birozdan keyin qayta urinib ko'ring.")
         return
     await message.answer(
-        "🔕 Davomat xabarlari o'chirildi. Qayta yoqish uchun maktab bergan QR-kodni skanerlang."
-        if count else "Siz davomat xabarlariga ulanmagansiz."
+        "🔕 Uzildingiz: davomat xabarlari kelmaydi, baholar ham ko'rinmaydi. Qayta ulanish uchun maktab bergan "
+        "QR-kodni skanerlang." if count else "Siz farzandingizga ulanmagansiz.",
+        reply_markup=ReplyKeyboardRemove(),
     )
 
 
@@ -163,8 +165,8 @@ async def _connect(message: Message, state: FSMContext, user) -> None:
     student = result["student"]
     text = (f"✅ Ulandingiz: <b>{escape(student['full_name'])}</b> ({escape(student['class_name'])}).\n\n"
             "Farzandingiz maktabga kelmasa yoki kechiksa, shu yerga xabar keladi. Boshqa farzandingiz ham bo'lsa, "
-            "uning QR-kodini skanerlang.\n\nXabarlarni o'chirish: /stop")
+            "uning QR-kodini skanerlang.\n\n📊 Baholar va davomatni istalgan paytda ko'rish: /baholar\nUzilish: /stop")
     last = await consents.last_consent(user.id)
     if last is None or last.status != "confirmed":
         text += "\nMaktab qoidalari bilan tanishib, tasdiqlash: /start"
-    await message.answer(text, reply_markup=ReplyKeyboardRemove())
+    await message.answer(text, reply_markup=PARENT_MENU)

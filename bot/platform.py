@@ -110,6 +110,14 @@ async def connect(data: dict) -> dict:
     return await _request("POST", "parents/connect/", json=data)
 
 
+async def child(telegram_id: int, student: str = "", view: str = "", week: str = "") -> dict:
+    """Farzandning baholari/davomati: {ok, student, children, view, text, prev, next} yoki {ok: False, message}."""
+    if not enabled():
+        raise PlatformError("platforma ulanmagan")
+    params = {"telegram_id": str(telegram_id), "student": student, "view": view, "week": week}
+    return await _request("GET", "parents/child/", params={k: v for k, v in params.items() if v})
+
+
 async def disconnect(telegram_id: int) -> int:
     if not enabled():
         return 0

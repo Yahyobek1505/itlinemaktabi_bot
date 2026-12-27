@@ -95,7 +95,7 @@ async def main() -> None:
     check(sent[-1]["telegram_id"] == 1, "admin ulandi")
 
     await say(dp, bot, P1, text="/stop")
-    check("o'chirildi" in last_text(s, 80), "/stop")
+    check("Uzildingiz" in last_text(s, 80), "/stop")
     await say(dp, bot, P2, text="/stop")
     check("ulanmagansiz" in last_text(s, 81), "/stop — ulanmagan odam")
     down = True
