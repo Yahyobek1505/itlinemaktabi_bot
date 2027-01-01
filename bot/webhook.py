@@ -5,6 +5,7 @@ Manzillar (Vercel hammasini asl yo'li bilan api/index.py orqali shu ilovaga uzat
   GET  /api/cron/report — kunlik hisobot (Vercel Cron, kuniga bir marta, 15:00 UTC = 20:00 Toshkent)
   GET  /api/cron/sync   — platformani so'rash (ixtiyoriy tashqi taymer, masalan har 10 daqiqada)
   GET  /api/setup     — jadvallarni yaratish, buyruqlar menyusi va webhook'ni o'rnatish (deploydan keyin bir marta)
+  GET  /api/release   — shu token bilan o'rnatilgan buyruqlar menyusini olib tashlash (webhook'ga tegmaydi)
   GET  /api/health    — tekshiruv
 Cron va setup: Authorization: Bearer <CRON_SECRET> (Vercel Cron shu sarlavhani o'zi qo'shadi).
 
@@ -121,6 +122,28 @@ async def handle_setup(base_url: str) -> dict:
         await bot.session.close()
 
 
+async def handle_release() -> dict:
+    """Shu token bilan o'rnatilgan buyruqlar menyusini (set_my_commands) olib tashlaydi.
+    Webhook'ga tegmaydi — token boshqa botniki bo'lib chiqsa, o'sha botni qaytarishda ishlatiladi."""
+    from aiogram.types import BotCommandScopeAllGroupChats, BotCommandScopeAllPrivateChats, BotCommandScopeChat
+
+    bot = _new_bot()
+    try:
+        scopes = [BotCommandScopeAllPrivateChats(), BotCommandScopeAllGroupChats()]
+        scopes += [BotCommandScopeChat(chat_id=a) for a in sorted(settings.admin_ids)]
+        removed = 0
+        for scope in scopes:
+            try:
+                await bot.delete_my_commands(scope=scope)
+                removed += 1
+            except Exception:
+                log.warning("Buyruqlarni o'chirib bo'lmadi: %s", scope)
+        me = await bot.get_me()
+        return {"ok": True, "bot": f"@{me.username}", "scopes_cleared": removed}
+    finally:
+        await bot.session.close()
+
+
 # --- minimal ASGI ilova (Vercel Python runtime `app` ni topadi)
 
 async def _read_body(receive) -> bytes:
@@ -181,6 +204,11 @@ async def app(scope, receive, send):
                 return await _send_json(send, 500, {"error": "WEBHOOK_SECRET o'rnatilmagan"})
             host = headers.get("x-forwarded-host") or headers.get("host", "")
             return await _send_json(send, 200, await handle_setup(f"https://{host}"))
+
+        if path == "/api/release":
+            if not _secret_ok(bearer or query.get("key"), settings.cron_secret):
+                return await _send_json(send, 403, {"error": "forbidden"})
+            return await _send_json(send, 200, await handle_release())
 
         if path in ("/api/health", ""):
             return await _send_json(send, 200, {"ok": True, "serverless": settings.serverless})
