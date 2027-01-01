@@ -1,6 +1,6 @@
 """Vercel (serverless) uchun kirish nuqtasi: Telegram webhook, cron va bir martalik sozlash.
 
-Manzillar (har biri api/ ichida alohida fayl, hammasi shu ilovani chaqiradi):
+Manzillar (Vercel hammasini asl yo'li bilan api/index.py orqali shu ilovaga uzatadi, rewrite yo'q):
   POST /api/webhook   — Telegram yangilanishlari. Sarlavha: X-Telegram-Bot-Api-Secret-Token = WEBHOOK_SECRET
   GET  /api/cron/report — kunlik hisobot (Vercel Cron, kuniga bir marta, 15:00 UTC = 20:00 Toshkent)
   GET  /api/cron/sync   — platformani so'rash (ixtiyoriy tashqi taymer, masalan har 10 daqiqada)
