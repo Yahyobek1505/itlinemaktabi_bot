@@ -80,6 +80,9 @@ async def handle_update(body: bytes) -> None:
     bot = _new_bot()
     try:
         update = Update.model_validate(json.loads(body), context={"bot": bot})
+        kind = update.event_type
+        user = getattr(update.event, "from_user", None)
+        log.info("Telegram: %s #%s, foydalanuvchi %s", kind, update.update_id, user.id if user else "-")
         await dp.feed_update(bot, update)
         # Tasdiq platformaga javobdan oldin yuboriladi (serverless'da fon vazifasi to'xtatilishi mumkin)
         if not await platform.run_requested_sync():
@@ -175,6 +178,8 @@ async def app(scope, receive, send):
         return
     path = scope.get("path", "").rstrip("/")
     method = scope.get("method", "GET")
+    if path != "/api/webhook":
+        log.info("So'rov: %s %s", method, path)
     headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
     query = {k: v[0] for k, v in parse_qs(scope.get("query_string", b"").decode()).items()}
     bearer = headers.get("authorization", "").removeprefix("Bearer ").strip() or None
@@ -203,12 +208,16 @@ async def app(scope, receive, send):
             if not settings.webhook_secret:
                 return await _send_json(send, 500, {"error": "WEBHOOK_SECRET o'rnatilmagan"})
             host = headers.get("x-forwarded-host") or headers.get("host", "")
-            return await _send_json(send, 200, await handle_setup(f"https://{host}"))
+            result = await handle_setup(f"https://{host}")
+            log.info("Webhook o'rnatildi: %s -> %s", result.get("bot"), result.get("webhook"))
+            return await _send_json(send, 200, result)
 
         if path == "/api/release":
             if not _secret_ok(bearer or query.get("key"), settings.cron_secret):
                 return await _send_json(send, 403, {"error": "forbidden"})
-            return await _send_json(send, 200, await handle_release())
+            result = await handle_release()
+            log.info("Buyruqlar menyusi tozalandi: %s", result.get("bot"))
+            return await _send_json(send, 200, result)
 
         if path in ("/api/health", ""):
             return await _send_json(send, 200, {"ok": True, "serverless": settings.serverless})
