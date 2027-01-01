@@ -82,7 +82,7 @@ Platforma bilan birga: `python -m tests.platform_test` (fayl boshida qanday ishg
 ## Vercel + Neon (serverless, bepul)
 
 Bot Vercel'da **webhook** rejimida ishlaydi: doimiy ishlab turadigan server yo'q, Telegram har xabarni
-`/api/webhook` ga yuboradi. Ma'lumotlar **Neon** (Postgres) bazasida. Kod: `bot/webhook.py`, `api/index.py`, `vercel.json`.
+`/api/webhook` ga yuboradi. Ma'lumotlar **Neon** (Postgres) bazasida. Kod: `bot/webhook.py`, `api/` (har manzil alohida fayl), `vercel.json`.
 
 1. **Neon**: loyiha yarating (region — Frankfurt, `aws-eu-central-1`), ulanish manzilini (`postgresql://...?sslmode=require`) oling.
 2. **Vercel**: shu repozitoriyani import qiling (Framework: Other). Environment Variables:

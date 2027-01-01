@@ -1,6 +1,6 @@
 """Vercel (serverless) uchun kirish nuqtasi: Telegram webhook, cron va bir martalik sozlash.
 
-Manzillar (vercel.json hammasini shu ilovaga yo'naltiradi):
+Manzillar (har biri api/ ichida alohida fayl, hammasi shu ilovani chaqiradi):
   POST /api/webhook   — Telegram yangilanishlari. Sarlavha: X-Telegram-Bot-Api-Secret-Token = WEBHOOK_SECRET
   GET  /api/cron/report — kunlik hisobot (Vercel Cron, kuniga bir marta, 15:00 UTC = 20:00 Toshkent)
   GET  /api/cron/sync   — platformani so'rash (ixtiyoriy tashqi taymer, masalan har 10 daqiqada)
@@ -185,7 +185,8 @@ async def app(scope, receive, send):
         if path in ("/api/health", ""):
             return await _send_json(send, 200, {"ok": True, "serverless": settings.serverless})
 
-        return await _send_json(send, 404, {"error": "not found"})
+        log.warning("Noma'lum manzil: %s %s", method, path)
+        return await _send_json(send, 404, {"error": "not found", "path": path})
     except Exception as e:
         log.exception("So'rovni bajarib bo'lmadi: %s", path)
         return await _send_json(send, 500, {"error": type(e).__name__})
